@@ -128,6 +128,7 @@ public class MainActivity extends Activity {
         super.onCreate(bundle);
         this.sp = Core.prefs(this);
         Core.loadCustomDir(this);
+        Online.loadCachedNames(this);
         Ui.styleSystemBars(this);
         try {
             getWindow().setBackgroundDrawable(new ColorDrawable(Ui.BG));
@@ -2312,14 +2313,15 @@ public class MainActivity extends Activity {
 
     private View tabGame() {
         String strSubstring;
-        LinearLayout linearLayoutColumn = Ui.column(this);
-        linearLayoutColumn.addView(header("游 戏"));
         boolean zHasGame = Core.hasGame();
+        LinearLayout linearLayoutColumn = Ui.column(this);
+        linearLayoutColumn.addView(Ui.pageHeader(this, "游 戏", zHasGame ? "准备就绪" : "还没有找到游戏目录"));
         LinearLayout linearLayoutCard = Ui.card(this);
         LinearLayout linearLayout = new LinearLayout(this);
         linearLayout.setOrientation(0);
         linearLayout.setGravity(16);
-        TextView textViewTv = Ui.tv(this, "Casualties Unknown", 17.0f, Ui.TEXT);
+        TextView textViewTv = Ui.tv(this, "Casualties Unknown", 18.0f, Ui.TEXT);
+        textViewTv.setTypeface(Typeface.DEFAULT_BOLD);
         textViewTv.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1.0f));
         linearLayout.addView(textViewTv);
         int iAccentDark = Theme.accentDark();
@@ -2336,7 +2338,12 @@ public class MainActivity extends Activity {
         linearLayoutCard.addView(linearLayout);
         long size = Core.size(Core.gameDir());
         int __mods = Core.scanMods().size();
-        linearLayoutCard.addView(Ui.desc(this, "安装状态：" + (zHasGame ? "准备就绪" : "数据缺失") + "\n占用空间：" + (size > 0 ? Core.human(size) : "—") + "\n已装模组：" + __mods + " 个\n路径：" + Core.gameDir().getAbsolutePath()));
+        linearLayoutCard.addView(Ui.kvRow(this, "安装状态", zHasGame ? "准备就绪" : "数据缺失", zHasGame));
+        linearLayoutCard.addView(Ui.kvRow(this, "占用空间", size > 0 ? Core.human(size) : "—", false));
+        linearLayoutCard.addView(Ui.kvRow(this, "已装模组", __mods + " 个", false));
+        TextView textViewPath = Ui.tv(this, Core.gameDir().getAbsolutePath(), 11.5f, Ui.SUB);
+        textViewPath.setPadding(0, Ui.dp(this, 6.0f), 0, 0);
+        linearLayoutCard.addView(textViewPath);
         if (!zHasGame) {
             Button buttonSmallBtn = Ui.smallBtn(this, "选择游戏目录", iAccentDark);
             buttonSmallBtn.setOnClickListener(new View.OnClickListener() {
@@ -2550,7 +2557,7 @@ public class MainActivity extends Activity {
 
     public void showOnline() {
         LinearLayout column = Ui.column(this);
-        column.addView(header("在 线 模 组"));
+        column.addView(Ui.pageHeader(this, "在 线 模 组", "社区索引里的模组，点一下就能装"));
 
         LinearLayout top = Ui.card(this);
         top.addView(Ui.cardHeader(this, "社区索引", "来自 rblh.cn 的公开索引，下载后自动装进 BepInEx/plugins。"));
@@ -2670,6 +2677,9 @@ public class MainActivity extends Activity {
                         public void run() {
                             onlineAll = items;
                             onlineHits = hits;
+                            for (int qi = 0; qi < items.size(); qi++) {
+                                Online.recordName(MainActivity.this, items.get(qi).id, items.get(qi).name);
+                            }
                             renderOnline();
                         }
                     });
@@ -2879,12 +2889,13 @@ public class MainActivity extends Activity {
             return scrollViewScroll;
         }
         LinearLayout linearLayoutColumn2 = Ui.column(this);
-        linearLayoutColumn2.addView(header("模 组"));
+        linearLayoutColumn2.addView(Ui.pageHeader(this, "模 组", "管理插件与在线模组"));
         LinearLayout linearLayoutCard2 = Ui.card(this);
         linearLayoutCard2.addView(Ui.cardHeader(this, "MOD 工具", "模组必须装在 BepInEx/plugins 下。\n关闭某个模组只是改名，不会删除文件。"));
         LinearLayout linearLayout = new LinearLayout(this);
         int i = 0;
         linearLayout.setOrientation(0);
+        linearLayout.setPadding(0, Ui.dp(this, 4.0f), 0, 0);
         Button buttonSmallBtn2 = Ui.smallBtn(this, "N 网模组页", Theme.accentDark());
         buttonSmallBtn2.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -2892,7 +2903,6 @@ public class MainActivity extends Activity {
                 MainActivity.this.openUrl(MainActivity.URL_NEXUS);
             }
         });
-        linearLayout.addView(buttonSmallBtn2);
         Button buttonSmallBtn3 = Ui.smallBtn(this, "本地导入", Ui.CARD2);
         buttonSmallBtn3.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -2900,7 +2910,28 @@ public class MainActivity extends Activity {
                 MainActivity.this.pickZip(MainActivity.REQ_MOD_ZIP);
             }
         });
+        Button buttonOnlineTop = Ui.smallBtn(this, "在线模组", Ui.CARD2);
+        buttonOnlineTop.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                MainActivity.this.showOnline();
+            }
+        });
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        tp.leftMargin = Ui.dp(this, 3.0f);
+        tp.rightMargin = Ui.dp(this, 3.0f);
+        LinearLayout.LayoutParams tp2 = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        tp2.leftMargin = Ui.dp(this, 3.0f);
+        tp2.rightMargin = Ui.dp(this, 3.0f);
+        LinearLayout.LayoutParams tp3 = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        tp3.leftMargin = Ui.dp(this, 3.0f);
+        tp3.rightMargin = Ui.dp(this, 3.0f);
+        buttonSmallBtn2.setLayoutParams(tp);
+        buttonSmallBtn3.setLayoutParams(tp2);
+        buttonOnlineTop.setLayoutParams(tp3);
+        linearLayout.addView(buttonSmallBtn2);
         linearLayout.addView(buttonSmallBtn3);
+        linearLayout.addView(buttonOnlineTop);
         linearLayoutCard2.addView(linearLayout);
         LinearLayout linearLayoutUpdate = new LinearLayout(this);
         linearLayoutUpdate.setOrientation(0);
@@ -2927,15 +2958,9 @@ public class MainActivity extends Activity {
         if (needUpdate) {
             linearLayoutUpdate.addView(buttonUpdate);
         }
-        Button buttonOnline = Ui.smallBtn(this, "在线模组", Ui.CARD2);
-        buttonOnline.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                MainActivity.this.showOnline();
-            }
-        });
-        linearLayoutUpdate.addView(buttonOnline);
-        linearLayoutCard2.addView(linearLayoutUpdate);
+        if (needUpdate) {
+            linearLayoutCard2.addView(linearLayoutUpdate);
+        }
         linearLayoutColumn2.addView(linearLayoutCard2);
         final List<Core.Mod> listScanMods = Core.scanMods();
         int i2 = 3;
@@ -2998,7 +3023,7 @@ public class MainActivity extends Activity {
             LinearLayout linearLayout4 = new LinearLayout(this);
             linearLayout4.setOrientation(0);
             linearLayout4.setGravity(16);
-            TextView textViewTv3 = Ui.tv(this, mod.name, 16.0f, Ui.TEXT);
+            TextView textViewTv3 = Ui.tv(this, Online.displayName(this, mod.name), 16.0f, Ui.TEXT);
             textViewTv3.setLayoutParams(new LinearLayout.LayoutParams(0, -2, f));
             linearLayout4.addView(textViewTv3);
             final TextView textViewTv4 = Ui.tv(this, (mod.isDir ? "目录" : "DLL") + " · " + (mod.enabled ? "已启用" : "已禁用"), 13.0f, mod.enabled ? Theme.accent() : Ui.SUB);
@@ -3047,7 +3072,7 @@ public class MainActivity extends Activity {
 
     private View tabLang() {
         LinearLayout linearLayoutColumn = Ui.column(this);
-        linearLayoutColumn.addView(header("语 言"));
+        linearLayoutColumn.addView(Ui.pageHeader(this, "语 言", "语言包与汉化文件"));
         LinearLayout linearLayoutCard = Ui.card(this);
         linearLayoutCard.addView(Ui.cardHeader(this, "语言包", "语言文件位于游戏目录的 Data/Lang/ 下。\n导入后在游戏内「设置 → 语言」切换。"));
         Button buttonSmallBtn = Ui.smallBtn(this, "导入语言包", Theme.accentDark());
@@ -3078,7 +3103,7 @@ public class MainActivity extends Activity {
 
     private View tabSet() {
         LinearLayout linearLayoutColumn = Ui.column(this);
-        linearLayoutColumn.addView(header("设 置"));
+        linearLayoutColumn.addView(Ui.pageHeader(this, "设 置", "目录、备份与关于"));
         LinearLayout linearLayoutCard = Ui.card(this);
         linearLayoutCard.addView(Ui.cardHeader(this, "游戏目录", "游戏本体所在的位置。\n如果已经装在别的地方，可以在这里改。"));
         final TextView textViewTv = Ui.tv(this, Core.gameDir().getAbsolutePath(), 13.0f, Ui.SUB);

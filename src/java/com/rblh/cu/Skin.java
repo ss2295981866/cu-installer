@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
@@ -24,6 +25,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.webkit.JavascriptInterface;
@@ -41,9 +44,15 @@ public class Skin {
     private static final String P = "cu_skin";
     private static final int REQ = 9101;
     private static Bitmap sBmp;
+    private static Bitmap sBlur;
+    private static ImageView sBgView;
+    private static long sBlurStamp = -1L;
+    private static float sGlobalLum = 0.4f;
+    private static final java.util.WeakHashMap<View, Boolean> sScrollHooked = new java.util.WeakHashMap<View, Boolean>();
+    private static final java.util.WeakHashMap<View, int[]> sGlassPos = new java.util.WeakHashMap<View, int[]>();
     private static Bitmap sFill;
-    private static final String[] STYLES = {"无（不透明）", "毛玻璃", "液态玻璃", "极简描边", "拟态", "荧光暗玻璃", "彩色渐变玻璃"};
-    private static final String[] STYLE_KEYS = {"none", "frost", "liquid", "outline", "neumorph", "glow", "tint"};
+    private static final String[] STYLES = {"无（不透明）", "毛玻璃", "液态玻璃", "液态玻璃（无模糊）", "极简描边", "拟态", "荧光暗玻璃", "彩色渐变玻璃"};
+    private static final String[] STYLE_KEYS = {"none", "frost", "liquid", "liquid_clear", "outline", "neumorph", "glow", "tint"};
     private static long sStamp = -1;
     private static int sFillW = -1;
     private static int sFillH = -1;
@@ -80,6 +89,10 @@ public class Skin {
             }
             i++;
         }
+    }
+
+    private static boolean isLiquid(String style) {
+        return "liquid".equals(style) || "liquid_clear".equals(style);
     }
 
     private static int styleIndex(String str) {
@@ -233,7 +246,7 @@ public class Skin {
             GradientDrawable gradientDrawable = new GradientDrawable();
             String strStyle = style(activity);
             boolean light = !Ui.isDark();
-            if ("liquid".equals(strStyle)) {
+            if (isLiquid(strStyle)) {
                 gradientDrawable.setColors(light ? new int[]{0xE6FFFFFF, 0xCCDDE5F0, 0xF2FFFFFF} : new int[]{-650492073, -1508961254, -234222061});
                 gradientDrawable.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
                 gradientDrawable.setStroke(dp(activity, 1.0f), light ? 0x44000000 : 1728053247);
@@ -463,17 +476,40 @@ public class Skin {
                 return;
             }
             File fileBgFile = bgFile(activity);
-            if (!fileBgFile.exists()) {
+            boolean hasImg = fileBgFile.exists();
+            boolean liquid = isLiquid(style(activity));
+            Bitmap bitmap;
+            if (hasImg) {
+                long jLastModified = fileBgFile.lastModified();
+                if (sBmp == null || sStamp != jLastModified) {
+                    sBmp = BitmapFactory.decodeFile(fileBgFile.getAbsolutePath());
+                    sStamp = jLastModified;
+                    sBlurStamp = -1L;
+                }
+                if (sBlur == null || sBlurStamp != jLastModified) {
+                    sBlur = blurDown(sBmp);
+                    sGlobalLum = globalLum(sBlur);
+                    sBlurStamp = jLastModified;
+                }
+                bitmap = sBmp;
+            } else if (liquid) {
+                // 没有背景图：程序生成一张「环境光」底图，让液态玻璃也有可折射的内容
+                int aw = root.getWidth() > 0 ? root.getWidth() : activity.getResources().getDisplayMetrics().widthPixels;
+                int ah = root.getHeight() > 0 ? root.getHeight() : activity.getResources().getDisplayMetrics().heightPixels;
+                if (sBmp == null || sStamp != -2L || bitmapSizeMismatch(aw, ah)) {
+                    sBmp = ambient(activity, aw, ah);
+                    sBlur = blurDown(sBmp);
+                    sGlobalLum = globalLum(sBlur);
+                    sStamp = -2L;
+                    sBlurStamp = -2L;
+                }
+                bitmap = sBmp;
+            } else {
                 removeBgViews(root);
                 paint(root, style(activity));
+                hookScroll(root);
                 return;
             }
-            long jLastModified = fileBgFile.lastModified();
-            if (sBmp == null || sStamp != jLastModified) {
-                sBmp = BitmapFactory.decodeFile(fileBgFile.getAbsolutePath());
-                sStamp = jLastModified;
-            }
-            Bitmap bitmap = sBmp;
             if (bitmap == null) {
                 return;
             }
@@ -491,8 +527,9 @@ public class Skin {
             }
             iv.setScaleType(stretch ? ImageView.ScaleType.FIT_XY : ImageView.ScaleType.CENTER_CROP);
             iv.setImageBitmap(bitmap);
+            sBgView = iv;
             iv.setAlpha(1.0f);
-            if (Build.VERSION.SDK_INT >= 31) {
+            if (!isLiquid(style(activity)) && Build.VERSION.SDK_INT >= 31) {
                 try {
                     Object effect = Class.forName("android.graphics.RenderEffect")
                             .getMethod("createBlurEffect", float.class, float.class, Shader.TileMode.class)
@@ -501,13 +538,27 @@ public class Skin {
                             .invoke(iv, effect);
                 } catch (Throwable th) {
                 }
+            } else if (Build.VERSION.SDK_INT >= 31) {
+                try {
+                    View.class.getMethod("setRenderEffect", Class.forName("android.graphics.RenderEffect"))
+                            .invoke(iv, new Object[]{null});
+                } catch (Throwable th) {
+                }
             }
             View scrim = vg.findViewWithTag(TAG_SCRIM);
+            boolean liquidScrim = isLiquid(style(activity));
             if (scrim == null) {
                 scrim = new View(activity);
                 scrim.setTag(TAG_SCRIM);
-                scrim.setBackgroundColor(Ui.isDark() ? 0x59000000 : 0x33FFFFFF);
                 vg.addView(scrim, 1, new FrameLayout.LayoutParams(-1, -1));
+            }
+            if (liquidScrim) {
+                // 顶部加一层渐变，保证标题在花哨底图上仍然看得清
+                GradientDrawable topScrim = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        Ui.isDark() ? new int[]{0x73000000, 0x00000000, 0x00000000} : new int[]{0x4DFFFFFF, 0x00000000, 0x00000000});
+                scrim.setBackground(topScrim);
+            } else {
+                scrim.setBackgroundColor(Ui.isDark() ? 0x59000000 : 0x33FFFFFF);
             }
             for (int i3 = vg.getChildCount() - 1; i3 >= 0; i3--) {
                 View child = vg.getChildAt(i3);
@@ -517,8 +568,206 @@ public class Skin {
                 clearColorBackgrounds(child);
             }
             paint(root, style(activity));
+            hookScroll(root);
         } catch (Throwable th) {
         }
+    }
+
+    /** 滚动时玻璃要重新采样背景，否则内容会「粘」在卡片上。 */
+    private static void hookScroll(final View root) {
+        try {
+            if (sScrollHooked.containsKey(root)) {
+                return;
+            }
+            sScrollHooked.put(root, Boolean.TRUE);
+            root.getViewTreeObserver().addOnScrollChangedListener(new ViewTreeObserver.OnScrollChangedListener() {
+                @Override
+                public void onScrollChanged() {
+                    invalidateGlass(root);
+                }
+            });
+            // 页面切换、动画位移时也要重新采样：每帧检查玻璃视图的位置有没有变
+            root.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                @Override
+                public boolean onPreDraw() {
+                    refreshMovedGlass(root);
+                    return true;
+                }
+            });
+        } catch (Throwable th) {
+        }
+    }
+
+    private static void refreshMovedGlass(View view) {
+        if (view == null) {
+            return;
+        }
+        try {
+            if (view.getBackground() instanceof Glass) {
+                int[] loc = new int[2];
+                view.getLocationOnScreen(loc);
+                int[] prev = sGlassPos.get(view);
+                if (prev == null || prev[0] != loc[0] || prev[1] != loc[1]) {
+                    sGlassPos.put(view, loc);
+                    view.invalidate();
+                }
+            }
+            if (view instanceof ViewGroup) {
+                ViewGroup vg = (ViewGroup) view;
+                for (int i = 0; i < vg.getChildCount(); i++) {
+                    refreshMovedGlass(vg.getChildAt(i));
+                }
+            }
+        } catch (Throwable th) {
+        }
+    }
+
+    private static void invalidateGlass(View view) {
+        if (view == null) {
+            return;
+        }
+        try {
+            if (view.getBackground() instanceof Glass) {
+                view.invalidate();
+            }
+            if (view instanceof ViewGroup) {
+                ViewGroup vg = (ViewGroup) view;
+                for (int i = 0; i < vg.getChildCount(); i++) {
+                    invalidateGlass(vg.getChildAt(i));
+                }
+            }
+        } catch (Throwable th) {
+        }
+    }
+
+    /** 整张底图的平均亮度（0~1）。滚动时不变，避免玻璃忽明忽暗。 */
+    private static float globalLum(Bitmap bmp) {
+        if (bmp == null) {
+            return 0.4f;
+        }
+        try {
+            int n = 0;
+            float sum = 0.0f;
+            int step = Math.max(1, Math.min(bmp.getWidth(), bmp.getHeight()) / 24);
+            for (int y = step / 2; y < bmp.getHeight(); y += step) {
+                for (int x = step / 2; x < bmp.getWidth(); x += step) {
+                    int c = bmp.getPixel(x, y);
+                    sum += 0.299f * ((c >> 16) & 255) + 0.587f * ((c >> 8) & 255) + 0.114f * (c & 255);
+                    n++;
+                }
+            }
+            return n == 0 ? 0.4f : sum / (n * 255.0f);
+        } catch (Throwable th) {
+            return 0.4f;
+        }
+    }
+
+    private static boolean bitmapSizeMismatch(int w, int h) {
+        return sBmp == null || sBmp.getWidth() != w || sBmp.getHeight() != h;
+    }
+
+    /** 程序生成的环境光底图：底色 + 主题色光斑 + 一道斜向光带 */
+    private static Bitmap ambient(Context ctx, int w, int h) {
+        try {
+            Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bmp);
+            c.drawColor(Ui.BG);
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            int accent = Theme.accent();
+            int a1 = (accent & 0xFFFFFF) | 0x99000000;
+            int a2 = (accent & 0xFFFFFF) | 0x40000000;
+            p.setShader(new android.graphics.RadialGradient(w * 0.18f, h * 0.12f, Math.max(w, h) * 0.55f,
+                    new int[]{a1, a2, 0x00FFFFFF}, new float[]{0.0f, 0.45f, 1.0f}, Shader.TileMode.CLAMP));
+            c.drawRect(0.0f, 0.0f, (float) w, (float) h, p);
+            int accent2 = (accent & 0xFFFFFF) | 0x73000000;
+            p.setShader(new android.graphics.RadialGradient(w * 0.92f, h * 0.88f, Math.max(w, h) * 0.5f,
+                    new int[]{Ui.isDark() ? 0x33FFFFFF : 0x66FFFFFF, accent2, 0x00FFFFFF}, new float[]{0.0f, 0.5f, 1.0f}, Shader.TileMode.CLAMP));
+            c.drawRect(0.0f, 0.0f, (float) w, (float) h, p);
+            p.setShader(new LinearGradient(0.0f, 0.0f, (float) w, (float) (h * 0.6f),
+                    new int[]{0x44FFFFFF, 0x00FFFFFF, 0x00000000}, new float[]{0.0f, 0.5f, 1.0f}, Shader.TileMode.CLAMP));
+            c.drawRect(0.0f, 0.0f, (float) w, (float) h, p);
+            p.setShader(null);
+            return bmp;
+        } catch (Throwable th) {
+            return null;
+        }
+    }
+
+    /** 真·平滑模糊：1/2 分辨率下做 3 次可分离盒式模糊（近似高斯），再放大回来。 */
+    private static Bitmap blurDown(Bitmap src) {
+        if (src == null) {
+            return null;
+        }
+        try {
+            int w0 = src.getWidth();
+            int h0 = src.getHeight();
+            int w = Math.max(64, w0 / 2);
+            int h = Math.max(64, h0 / 2);
+            Bitmap small = Bitmap.createScaledBitmap(src, w, h, true);
+            int[] pix = new int[w * h];
+            small.getPixels(pix, 0, w, 0, 0, w, h);
+            int[] tmp = new int[w * h];
+            int r = 5;
+            for (int pass = 0; pass < 2; pass++) {
+                boxH(pix, tmp, w, h, r);
+                boxV(tmp, pix, w, h, r);
+            }
+            small.setPixels(pix, 0, w, 0, 0, w, h);
+            return Bitmap.createScaledBitmap(small, w0, h0, true);
+        } catch (Throwable th) {
+            return src;
+        }
+    }
+
+    private static void boxH(int[] in, int[] out, int w, int h, int r) {
+        int win = r * 2 + 1;
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            int sr = 0;
+            int sg = 0;
+            int sb = 0;
+            for (int k = -r; k <= r; k++) {
+                int c = in[row + clamp(k, 0, w - 1)];
+                sr += (c >> 16) & 255;
+                sg += (c >> 8) & 255;
+                sb += c & 255;
+            }
+            for (int x = 0; x < w; x++) {
+                out[row + x] = (0xFF000000) | ((sr / win) << 16) | ((sg / win) << 8) | (sb / win);
+                int add = in[row + clamp(x + r + 1, 0, w - 1)];
+                int sub = in[row + clamp(x - r, 0, w - 1)];
+                sr += ((add >> 16) & 255) - ((sub >> 16) & 255);
+                sg += ((add >> 8) & 255) - ((sub >> 8) & 255);
+                sb += (add & 255) - (sub & 255);
+            }
+        }
+    }
+
+    private static void boxV(int[] in, int[] out, int w, int h, int r) {
+        int win = r * 2 + 1;
+        for (int x = 0; x < w; x++) {
+            int sr = 0;
+            int sg = 0;
+            int sb = 0;
+            for (int k = -r; k <= r; k++) {
+                int c = in[clamp(k, 0, h - 1) * w + x];
+                sr += (c >> 16) & 255;
+                sg += (c >> 8) & 255;
+                sb += c & 255;
+            }
+            for (int y = 0; y < h; y++) {
+                out[y * w + x] = (0xFF000000) | ((sr / win) << 16) | ((sg / win) << 8) | (sb / win);
+                int add = in[clamp(y + r + 1, 0, h - 1) * w + x];
+                int sub = in[clamp(y - r, 0, h - 1) * w + x];
+                sr += ((add >> 16) & 255) - ((sub >> 16) & 255);
+                sg += ((add >> 8) & 255) - ((sub >> 8) & 255);
+                sb += (add & 255) - (sub & 255);
+            }
+        }
+    }
+
+    private static int clamp(int v, int lo, int hi) {
+        return v < lo ? lo : (v > hi ? hi : v);
     }
 
     private static void clearColorBackgrounds(View view) {
@@ -574,11 +823,19 @@ public class Skin {
                 } else {
                     GradientDrawable gradientDrawable = (GradientDrawable) background.mutate();
                     boolean light = !Ui.isDark();
-                    if ("liquid".equals(str)) {
-                        gradientDrawable.setAlpha(255);
-                        gradientDrawable.setColors(light ? new int[]{0xCCFFFFFF, 0x99E3EAF3, 0xE6FFFFFF} : new int[]{-650492073, -1508961254, -234222061});
-                        gradientDrawable.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
-                        gradientDrawable.setStroke(dp(view.getContext(), 1.0f), light ? 0x44000000 : 1728053247);
+                    boolean glassSet = false;
+                    Bitmap lens = "liquid_clear".equals(str) ? sBmp : sBlur;
+                    if (isLiquid(str) && lens != null && (view instanceof LinearLayout) && !(view instanceof Button)) {
+                        float corner = gradientDrawable.getCornerRadius();
+                        if (corner <= 0.0f) {
+                            corner = dp(view.getContext(), 18.0f);
+                        }
+                        view.setBackground(new Glass(view, lens, sBgView, lens.getWidth(), lens.getHeight(), corner, dp(view.getContext(), 1.0f), light ? 0x99FFFFFF : 0x33FFFFFF, light));
+                        glassSet = true;
+                    } else if (isLiquid(str)) {
+                        // 非卡片（页面容器、外壳）不要套玻璃：去掉背景，否则整屏会出现一圈描边
+                        view.setBackground(null);
+                        glassSet = true;
                     } else if ("frost".equals(str)) {
                         gradientDrawable.setAlpha(light ? 235 : 225);
                         gradientDrawable.setStroke(0, 0);
@@ -608,7 +865,9 @@ public class Skin {
                         gradientDrawable.setAlpha(255);
                         gradientDrawable.setStroke(0, 0);
                     }
-                    view.setBackground(gradientDrawable);
+                    if (!glassSet) {
+                        view.setBackground(gradientDrawable);
+                    }
                 }
             }
             if (view instanceof ViewGroup) {
@@ -623,28 +882,36 @@ public class Skin {
 
     static class Glass extends Drawable {
         private final Bitmap bg;
+        private final ImageView bgView;
+        private final Matrix matrix;
         private final Path clip;
-        private final Paint inner;
+        private final Paint paint;
+        private final Paint adapt = new Paint(1);
+        private final Paint rim;
         private final Paint lens;
+        private final Paint fill;
         private final View owner;
         private final float radius;
-        private final Paint rim;
-        private final Paint scrim;
         private final int sh;
         private final float stroke;
         private final int sw;
         private final int tint;
-        private final Paint fill = new Paint(1);
-        private final Paint sheen = new Paint(1);
+        private final boolean dark;
 
-        Glass(View view, Bitmap bitmap, int i, int i2, float f, float f2, int i3) {
-            Paint paint = new Paint(1);
-            this.rim = paint;
-            Paint paint2 = new Paint(1);
-            this.inner = paint2;
+        private int lastW = -1;
+        private int lastH = -1;
+        private Shader tintShader;
+        private Shader sheenShader;
+        private Shader shadeShader;
+        private Shader rimShader;
+
+        Glass(View view, Bitmap bitmap, ImageView bgView, int i, int i2, float f, float f2, int i3, boolean light) {
+            this.bgView = bgView;
+            this.matrix = new Matrix();
+            this.paint = new Paint(1);
+            this.rim = new Paint(1);
             this.lens = new Paint(3);
-            Paint paint3 = new Paint(1);
-            this.scrim = paint3;
+            this.fill = new Paint(1);
             this.clip = new Path();
             this.owner = view;
             this.bg = bitmap;
@@ -653,75 +920,167 @@ public class Skin {
             this.radius = f;
             this.stroke = f2;
             this.tint = i3;
-            paint.setStyle(Paint.Style.STROKE);
+            this.dark = !light;
+            paint.setStyle(Paint.Style.FILL_AND_STROKE);
             paint.setStrokeWidth(f2);
-            paint2.setStyle(Paint.Style.STROKE);
-            paint2.setStrokeWidth(f2);
-            paint2.setColor(637534208);
-            paint3.setColor(1711276032);
+            rim.setStyle(Paint.Style.STROKE);
         }
 
         @Override
         public void draw(Canvas canvas) {
-            RectF rectF = new RectF(getBounds());
-            this.clip.reset();
+            RectF r = new RectF(getBounds());
             Path path = this.clip;
-            float f = this.radius;
-            path.addRoundRect(rectF, f, f, Path.Direction.CW);
+            path.reset();
+            path.addRoundRect(r, this.radius, this.radius, Path.Direction.CW);
+            // 外圈软阴影（没被 clip 掉），避免卡片和花哨底图糊成一片
+            try {
+                this.fill.setShader(null);
+                this.fill.setColor(this.dark ? 0x40000000 : 0x33000000);
+                RectF shadow = new RectF(r.left - this.stroke, r.top - this.stroke * 0.4f, r.right + this.stroke, r.bottom + this.stroke * 2.2f);
+                canvas.drawRoundRect(shadow, this.radius + this.stroke, this.radius + this.stroke, this.fill);
+            } catch (Throwable th) {
+            }
             canvas.save();
-            canvas.clipPath(this.clip);
-            Bitmap bitmap = this.bg;
-            if (bitmap != null && !bitmap.isRecycled()) {
-                int[] r1 = new int[2];
+            canvas.clipPath(path);
+
+            // 1) 折射底图：采样背景，略微放大做出「玻璃凸起」的位移
+            Bitmap b = this.bg;
+            Rect src = null;
+            if (b != null && !b.isRecycled()) {
+                // 用背景 ImageView 实际显示的矩阵，反算出卡片背后对应的底图区域
+                // （FIT_XY / CENTER_CROP 都能对上，不会出现错位、重影）
+                int[] loc = new int[2];
+                int[] bgLoc = new int[2];
                 try {
-                    this.owner.getLocationOnScreen(r1);
+                    this.owner.getLocationOnScreen(loc);
+                    if (this.bgView != null) {
+                        this.bgView.getLocationOnScreen(bgLoc);
+                    }
                 } catch (Throwable th) {
                 }
-                float width = this.bg.getWidth() / this.sw;
-                float height = this.bg.getHeight() / this.sh;
-                int i = (int) (r1[0] * width);
-                int i2 = (int) (r1[1] * height);
-                int iWidth = (int) ((r1[0] + rectF.width()) * width);
-                int iHeight = (int) ((r1[1] + rectF.height()) * height);
-                int iMax = Math.max(0, Math.min(this.bg.getWidth() - 1, i));
-                int iMax2 = Math.max(0, Math.min(this.bg.getHeight() - 1, i2));
-                Rect rect = new Rect(iMax, iMax2, Math.max(iMax + 1, Math.min(this.bg.getWidth(), iWidth)), Math.max(iMax2 + 1, Math.min(this.bg.getHeight(), iHeight)));
-                float fWidth = rectF.width() * 1.06f;
-                float fHeight = rectF.height() * 1.06f;
+                float zoom = this.dark ? 1.03f : 1.02f;
+                float growX = r.width() * (zoom - 1.0f) / 2.0f;
+                float growY = r.height() * (zoom - 1.0f) / 2.0f;
                 try {
-                    canvas.drawBitmap(this.bg, rect, new RectF((rectF.width() - fWidth) / 2.0f, (rectF.height() - fHeight) / 2.0f, (rectF.width() + fWidth) / 2.0f, (rectF.height() + fHeight) / 2.0f), this.lens);
+                    float[] pts = new float[]{
+                            loc[0] - bgLoc[0] - growX, loc[1] - bgLoc[1] - growY,
+                            loc[0] - bgLoc[0] + r.width() + growX, loc[1] - bgLoc[1] + r.height() + growY};
+                    if (this.bgView != null) {
+                        this.bgView.getImageMatrix().invert(this.matrix);
+                        this.matrix.mapPoints(pts);
+                    }
+                    int x0 = clamp((int) pts[0], 0, b.getWidth() - 1);
+                    int y0 = clamp((int) pts[1], 0, b.getHeight() - 1);
+                    int x1 = clamp((int) pts[2], x0 + 1, b.getWidth());
+                    int y1 = clamp((int) pts[3], y0 + 1, b.getHeight());
+                    src = new Rect(x0, y0, x1, y1);
+                } catch (Throwable th3) {
+                    src = new Rect(0, 0, b.getWidth(), b.getHeight());
+                }
+                RectF dst = new RectF(r.left - growX, r.top - growY, r.right + growX, r.bottom + growY);
+                try {
+                    canvas.drawBitmap(b, src, dst, this.lens);
                 } catch (Throwable th2) {
                 }
-                canvas.drawRect(rectF, this.scrim);
             } else {
                 this.fill.setColor(this.tint);
-                float f2 = this.radius;
-                canvas.drawRoundRect(rectF, f2, f2, this.fill);
+                canvas.drawRoundRect(r, this.radius, this.radius, this.fill);
             }
-            this.fill.setColor(184549375);
-            float f3 = this.radius;
-            canvas.drawRoundRect(rectF, f3, f3, this.fill);
-            this.sheen.setShader(new LinearGradient(rectF.left, rectF.top, rectF.right, rectF.bottom, new int[]{-637534209, 16777215, 16777215, -637534209}, new float[]{0.0f, 0.16f, 0.84f, 1.0f}, Shader.TileMode.CLAMP));
-            float f4 = this.radius;
-            canvas.drawRoundRect(rectF, f4, f4, this.sheen);
-            this.sheen.setShader(null);
+
+            // 1.5) 自适应：用整张底图的平均亮度（不随滚动变化，避免闪烁），亮底压暗、暗底提亮
+            try {
+                float lum = sGlobalLum;
+                if (this.dark) {
+                    float a = (lum - 0.55f) * 0.9f;
+                    if (a < 0.0f) {
+                        a = 0.0f;
+                    }
+                    if (a > 0.32f) {
+                        a = 0.32f;
+                    }
+                    this.adapt.setColor(((int) (a * 255.0f)) << 24);
+                } else {
+                    float a = (0.5f - lum) * 0.9f;
+                    if (a < 0.0f) {
+                        a = 0.0f;
+                    }
+                    if (a > 0.35f) {
+                        a = 0.35f;
+                    }
+                    this.adapt.setColor(0x00FFFFFF | (((int) (a * 255.0f)) << 24));
+                }
+                canvas.drawRoundRect(r, this.radius, this.radius, this.adapt);
+            } catch (Throwable th) {
+            }
+
+            if (this.lastW != (int) r.width() || this.lastH != (int) r.height()) {
+                this.lastW = (int) r.width();
+                this.lastH = (int) r.height();
+                buildShaders(r);
+            }
+
+            // 2) 玻璃染色层（带主题色倾向）
+            this.paint.setShader(this.tintShader);
+            canvas.drawRoundRect(r, this.radius, this.radius, this.paint);
+            this.paint.setShader(null);
+
+            // 3) 顶部高光：一道从左上斜下来的柔光
+            this.paint.setShader(this.sheenShader);
+            canvas.drawRoundRect(r, this.radius, this.radius, this.paint);
+            this.paint.setShader(null);
+
+            // 4) 底部内阴影，让边缘有厚度
+            this.paint.setShader(this.shadeShader);
+            canvas.drawRoundRect(r, this.radius, this.radius, this.paint);
+            this.paint.setShader(null);
+
+            // 5) 外圈暗边 + 左上亮边（rim light）
+            this.rim.setStrokeWidth(this.stroke);
+            this.rim.setColor(this.dark ? 0x33000000 : 0x22000000);
             this.rim.setShader(null);
-            this.rim.setColor(-419430401);
-            this.rim.setStrokeWidth(this.stroke * 2.0f);
-            RectF rectF2 = new RectF(rectF.left + this.stroke, rectF.top + this.stroke, rectF.right - this.stroke, rectF.bottom - this.stroke);
-            float f5 = this.radius;
-            canvas.drawRoundRect(rectF2, f5, f5, this.rim);
-            this.rim.setColor(1509949439);
-            this.rim.setStrokeWidth(this.stroke * 6.0f);
-            RectF rectF3 = new RectF(rectF.left + (this.stroke * 3.0f), rectF.top + (this.stroke * 3.0f), rectF.right - (this.stroke * 3.0f), rectF.bottom - (this.stroke * 3.0f));
-            float f6 = this.radius;
-            canvas.drawRoundRect(rectF3, f6, f6, this.rim);
-            this.inner.setColor(855638016);
-            this.inner.setStrokeWidth(this.stroke);
-            RectF rectF4 = new RectF(rectF.left + (this.stroke / 2.0f), rectF.top + (this.stroke / 2.0f), rectF.right - (this.stroke / 2.0f), rectF.bottom - (this.stroke / 2.0f));
-            float f7 = this.radius;
-            canvas.drawRoundRect(rectF4, f7, f7, this.inner);
+            canvas.drawRoundRect(inset(r, this.stroke / 2.0f), this.radius - this.stroke / 2.0f, this.radius - this.stroke / 2.0f, this.rim);
+
+            this.rim.setStrokeWidth(this.stroke * 1.6f);
+            this.rim.setShader(this.rimShader);
+            float in = this.stroke * 0.75f;
+            canvas.drawRoundRect(inset(r, in), Math.max(0.0f, this.radius - in), Math.max(0.0f, this.radius - in), this.rim);
+            this.rim.setShader(null);
             canvas.restore();
+        }
+
+        /** 内侧缩进矩形 */
+        private static RectF inset(RectF r, float d) {
+            return new RectF(r.left + d, r.top + d, r.right - d, r.bottom - d);
+        }
+
+        private static int clamp(int v, int lo, int hi) {
+            return v < lo ? lo : (v > hi ? hi : v);
+        }
+
+        private void buildShaders(RectF r) {
+            if (r.width() <= 1.0f || r.height() <= 1.0f) {
+                return;
+            }
+            float cx = r.centerX();
+            float cy = r.centerY();
+            float w = r.width();
+            float h = r.height();
+            int tintA = this.dark ? 0x12000000 : 0x4DFFFFFF;
+            int tintB = this.dark ? 0x14AFBDD6 : 0x40DCE6F5;
+            int tintC = this.dark ? 0x12000000 : 0x4DFFFFFF;
+            this.tintShader = new LinearGradient(r.left, r.top, r.right, r.bottom,
+                    new int[]{tintA, tintB, tintC}, new float[]{0.0f, 0.55f, 1.0f}, Shader.TileMode.CLAMP);
+            // 斜向高光：左上到右下，顶部强、底部弱
+            this.sheenShader = new LinearGradient(r.left, r.top, cx, cy + h * 0.35f,
+                    new int[]{this.dark ? 0x12FFFFFF : 0x66FFFFFF, this.dark ? 0x04FFFFFF : 0x26FFFFFF, 0x00FFFFFF},
+                    new float[]{0.0f, 0.28f, 1.0f}, Shader.TileMode.CLAMP);
+            this.shadeShader = new LinearGradient(cx, r.bottom - h * 0.45f, cx, r.bottom,
+                    new int[]{0x00000000, this.dark ? 0x26000000 : 0x14000000},
+                    new float[]{0.0f, 1.0f}, Shader.TileMode.CLAMP);
+            this.rimShader = new LinearGradient(r.left, r.top, r.right, r.bottom,
+                    new int[]{this.dark ? 0xE6FFFFFF : 0xFFFFFFFF, this.dark ? 0x4DFFFFFF : 0x66FFFFFF,
+                            0x00000000, this.dark ? 0x4DFFFFFF : 0x33000000},
+                    new float[]{0.0f, 0.35f, 0.72f, 1.0f}, Shader.TileMode.CLAMP);
         }
 
         @Override

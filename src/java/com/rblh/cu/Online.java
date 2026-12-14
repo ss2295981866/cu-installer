@@ -113,6 +113,27 @@ public class Online {
         void done(boolean ok, String message);
     }
 
+    /** 启动时用本地索引缓存把 slug→显示名补齐（不联网）。 */
+    public static void loadCachedNames(Context ctx) {
+        try {
+            File cache = new File(ctx.getCacheDir(), "mods-index.json");
+            if (!cache.isFile()) {
+                return;
+            }
+            List<Item> items = parse(readText(cache));
+            android.content.SharedPreferences sp = Core.prefs(ctx);
+            JSONObject map = new JSONObject(sp.getString("online_names", "{}"));
+            for (int i = 0; i < items.size(); i++) {
+                Item it = items.get(i);
+                if (it.id.length() > 0 && it.name.length() > 0) {
+                    map.put(it.id, it.name);
+                }
+            }
+            sp.edit().putString("online_names", map.toString()).apply();
+        } catch (Throwable th) {
+        }
+    }
+
     /** 30 秒内不重复拉取；网络失败回退本地缓存。 */
     public static List<Item> fetch(Context ctx, boolean force) throws Exception {
         long now = System.currentTimeMillis();
@@ -261,6 +282,7 @@ public class Online {
                         Packer.extract(dl, tmp, null);
                         msg = deploy(activity, tmp, slug, item.name);
                     }
+                    recordName(activity, slug, item.name);
                     Core.invalidate();
                     String dup = duplicateDlls();
                     if (dup.length() > 0) {
@@ -276,6 +298,30 @@ public class Online {
                 }
             }
         }).start();
+    }
+
+    /** 记住 slug → 中文显示名，模组列表里显示中文名。 */
+    public static void recordName(Context ctx, String slug, String name) {
+        try {
+            android.content.SharedPreferences sp = Core.prefs(ctx);
+            JSONObject map = new JSONObject(sp.getString("online_names", "{}"));
+            map.put(slug, name);
+            sp.edit().putString("online_names", map.toString()).apply();
+        } catch (Throwable th) {
+        }
+    }
+
+    public static String displayName(Context ctx, String slug) {
+        try {
+            android.content.SharedPreferences sp = Core.prefs(ctx);
+            JSONObject map = new JSONObject(sp.getString("online_names", "{}"));
+            String n = map.optString(slug, "");
+            if (n.length() > 0) {
+                return n;
+            }
+        } catch (Throwable th) {
+        }
+        return slug;
     }
 
     private static String downloadWithMirrors(Item item, File out, Callback cb) throws Exception {

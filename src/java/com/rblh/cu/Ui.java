@@ -55,7 +55,7 @@ public class Ui {
             CARD2 = -14735309;
             CARD3 = -14011070;
             TEXT = -985864;
-            SUB = -7628632;
+            SUB = 0xFFB2B9C2;
             SUB2 = -10720903;
             WARN = -278748;
         } else {
@@ -113,6 +113,12 @@ public class Ui {
         textView.setText(str);
         textView.setTextSize(f);
         textView.setTextColor(i);
+        try {
+            if (DARK) {
+                textView.setShadowLayer(Math.max(1.0f, dp(context, 0.6f)), 0.0f, Math.max(1.0f, dp(context, 0.8f)), 0x99000000);
+            }
+        } catch (Throwable th) {
+        }
         return textView;
     }
 
@@ -126,11 +132,11 @@ public class Ui {
     public static LinearLayout card(Context context) {
         LinearLayout linearLayout = new LinearLayout(context);
         linearLayout.setOrientation(1);
-        linearLayout.setBackground(round(CARD, dp(context, 20.0f)));
-        int iDp = dp(context, 18.0f);
+        linearLayout.setBackground(round(CARD, dp(context, 18.0f)));
+        int iDp = dp(context, 16.0f);
         linearLayout.setPadding(iDp, iDp, iDp, iDp);
         LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, -2);
-        layoutParams.bottomMargin = dp(context, 14.0f);
+        layoutParams.bottomMargin = dp(context, 12.0f);
         linearLayout.setLayoutParams(layoutParams);
         return linearLayout;
     }
@@ -145,12 +151,12 @@ public class Ui {
         LinearLayout linearLayout = new LinearLayout(context);
         linearLayout.setOrientation(0);
         linearLayout.setGravity(16);
-        linearLayout.addView(title(context, str, 17.0f, TEXT), new LinearLayout.LayoutParams(0, -2, 1.0f));
+        linearLayout.addView(title(context, str, 16.0f, TEXT), new LinearLayout.LayoutParams(0, -2, 1.0f));
         if (str2 != null && str2.length() > 0) {
             linearLayout.addView(helpIcon(context, str2));
         }
         LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, -2);
-        layoutParams.bottomMargin = dp(context, 10.0f);
+        layoutParams.bottomMargin = dp(context, 8.0f);
         linearLayout.setLayoutParams(layoutParams);
         return linearLayout;
     }
@@ -177,11 +183,11 @@ public class Ui {
     }
 
     public static TextView desc(Context context, String str) {
-        TextView textViewTv = tv(context, str, 13.0f, SUB);
-        textViewTv.setLineSpacing(dp(context, 4.0f), 1.0f);
+        TextView textViewTv = tv(context, str, 12.5f, SUB);
+        textViewTv.setLineSpacing(dp(context, 3.0f), 1.0f);
         LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, -2);
-        layoutParams.topMargin = dp(context, 6.0f);
-        layoutParams.bottomMargin = dp(context, 4.0f);
+        layoutParams.topMargin = dp(context, 4.0f);
+        layoutParams.bottomMargin = dp(context, 2.0f);
         textViewTv.setLayoutParams(layoutParams);
         return textViewTv;
     }
@@ -189,12 +195,12 @@ public class Ui {
     public static Button btn(Context context, String str, int i) {
         Button button = new Button(context);
         button.setText(str);
-        button.setTextSize(15.0f);
+        button.setTextSize(14.5f);
         button.setTextColor((i == Theme.accent() || i == Theme.accentDark()) ? -16375537 : TEXT);
         button.setAllCaps(false);
         button.setStateListAnimator(null);
-        button.setBackground(ripple(context, i, dp(context, 14.0f)));
-        button.setPadding(dp(context, 20.0f), dp(context, 12.0f), dp(context, 20.0f), dp(context, 12.0f));
+        button.setBackground(ripple(context, i, dp(context, 12.0f)));
+        button.setPadding(dp(context, 18.0f), dp(context, 10.0f), dp(context, 18.0f), dp(context, 10.0f));
         LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, -2);
         layoutParams.topMargin = dp(context, 8.0f);
         button.setLayoutParams(layoutParams);
@@ -204,8 +210,8 @@ public class Ui {
 
     public static Button smallBtn(Context context, String str, int i) {
         Button buttonBtn = btn(context, str, i);
-        buttonBtn.setTextSize(14.0f);
-        buttonBtn.setPadding(dp(context, 16.0f), dp(context, 9.0f), dp(context, 16.0f), dp(context, 9.0f));
+        buttonBtn.setTextSize(13.5f);
+        buttonBtn.setPadding(dp(context, 14.0f), dp(context, 8.0f), dp(context, 14.0f), dp(context, 8.0f));
         LinearLayout.LayoutParams layoutParams = (LinearLayout.LayoutParams) buttonBtn.getLayoutParams();
         layoutParams.width = -2;
         layoutParams.topMargin = dp(context, 8.0f);
@@ -333,10 +339,11 @@ public class Ui {
     public static ScrollView scroll(Context context, View view) {
         ScrollView scrollView = new ScrollView(context);
         scrollView.setFillViewport(true);
+        scrollView.setOverScrollMode(2);
         scrollView.setVerticalScrollBarEnabled(false);
         scrollView.setClipToPadding(false);
-        int iDp = dp(context, 16.0f);
-        scrollView.setPadding(iDp, dp(context, 8.0f), iDp, dp(context, 8.0f));
+        int iDp = dp(context, 14.0f);
+        scrollView.setPadding(iDp, dp(context, 6.0f), iDp, dp(context, 6.0f));
         scrollView.addView(view, new FrameLayout.LayoutParams(-1, -2));
         return scrollView;
     }
@@ -348,14 +355,52 @@ public class Ui {
     }
 
     public static TextView header(Context context, String str) {
-        TextView textViewTv = tv(context, str, 26.0f, TEXT);
+        TextView textViewTv = tv(context, str, 24.0f, TEXT);
         textViewTv.setTypeface(Typeface.DEFAULT_BOLD);
-        textViewTv.setLetterSpacing(0.06f);
+        textViewTv.setLetterSpacing(0.05f);
         LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, -2);
-        layoutParams.topMargin = dp(context, 10.0f);
-        layoutParams.bottomMargin = dp(context, 18.0f);
+        layoutParams.topMargin = dp(context, 6.0f);
+        layoutParams.bottomMargin = dp(context, 14.0f);
         textViewTv.setLayoutParams(layoutParams);
         return textViewTv;
+    }
+
+    public static LinearLayout pageHeader(Context context, String title, String subtitle) {
+        LinearLayout box = new LinearLayout(context);
+        box.setOrientation(1);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(context, 6.0f);
+        lp.bottomMargin = dp(context, 14.0f);
+        box.setLayoutParams(lp);
+        TextView t = tv(context, title, 24.0f, TEXT);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setLetterSpacing(0.05f);
+        box.addView(t);
+        if (subtitle != null && subtitle.length() > 0) {
+            TextView sub = tv(context, subtitle, 12.5f, SUB);
+            sub.setPadding(0, dp(context, 2.0f), 0, 0);
+            box.addView(sub);
+        }
+        return box;
+    }
+
+    /** 两列信息行：左标签、右值 */
+    public static LinearLayout kvRow(Context context, String label, String value, boolean important) {
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(0);
+        row.setGravity(16);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(context, 4.0f);
+        row.setLayoutParams(lp);
+        TextView k = tv(context, label, 13.0f, SUB);
+        k.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+        row.addView(k);
+        TextView v = tv(context, value, 13.0f, important ? Theme.accent() : TEXT);
+        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        vp.leftMargin = dp(context, 12.0f);
+        v.setLayoutParams(vp);
+        row.addView(v);
+        return row;
     }
 
     public static void styleSystemBars(Activity activity) {
