@@ -40,6 +40,17 @@ public class Instances {
                 }
             });
             linearLayout.addView(linearLayoutCard);
+            if (sScanCache == null || System.currentTimeMillis() - sScanAt > 20000L) {
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            scan();
+                        } catch (Throwable th) {
+                        }
+                    }
+                }).start();
+            }
         } catch (Throwable th) {
         }
     }
@@ -174,6 +185,7 @@ public class Instances {
             showManage(activity, sScanCache);
             return;
         }
+        toast(activity, "正在扫描实例…");
         new Thread(new Runnable() {
             @Override
             public void run() {
