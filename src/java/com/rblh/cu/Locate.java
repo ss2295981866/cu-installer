@@ -70,19 +70,49 @@ public class Locate {
                             return file2.getAbsolutePath();
                         }
                     }
-                    for (File file3 : fileArrListFiles3) {
-                        if (file3.isDirectory()) {
-                            String lowerCase = file3.getName().toLowerCase();
-                            if ((lowerCase.contains("casualt") || lowerCase.contains("unknown") || lowerCase.equals("cu")) && (fileArrListFiles = file3.listFiles()) != null) {
-                                for (File file4 : fileArrListFiles) {
-                                    if (file4.isDirectory() && hasExe(file4)) {
-                                        return file4.getAbsolutePath();
-                                    }
-                                }
-                            }
-                        }
+                    String deep = findExeDeep(file, 0);
+                    if (deep != null) {
+                        return deep;
                     }
                 }
+            }
+        }
+        return null;
+    }
+
+    /** 递归往下找游戏目录（最多 3 层），兼容「游戏放在 BepInEx 里」这类移植版结构。 */
+    private static String findExeDeep(File dir, int depth) {
+        if (dir == null || depth > 3 || !dir.isDirectory()) {
+            return null;
+        }
+        File[] list = dir.listFiles();
+        if (list == null) {
+            return null;
+        }
+        for (File one : list) {
+            if (!one.isDirectory()) {
+                continue;
+            }
+            String name = one.getName();
+            if (name.startsWith(".")) {
+                continue;
+            }
+            if (hasExe(one)) {
+                return one.getAbsolutePath();
+            }
+        }
+        for (File one : list) {
+            if (!one.isDirectory()) {
+                continue;
+            }
+            String name = one.getName();
+            if (name.startsWith(".") || name.equalsIgnoreCase("Android") || name.equalsIgnoreCase("DCIM")
+                    || name.equalsIgnoreCase("Pictures") || name.equalsIgnoreCase("Music") || name.equalsIgnoreCase("Movies")) {
+                continue;
+            }
+            String r = findExeDeep(one, depth + 1);
+            if (r != null) {
+                return r;
             }
         }
         return null;

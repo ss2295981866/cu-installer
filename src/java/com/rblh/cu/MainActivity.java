@@ -80,8 +80,6 @@ public class MainActivity extends Activity {
     private static final String URL_NEXUS = "https://www.nexusmods.com/games/scavprototype";
     private FrameLayout shell;
     private SharedPreferences sp;
-    private static final String[][] WIN_PKGS = {new String[]{"com.andromeda.androbench2"}, new String[]{"com.winlator.cmod", "com.winlator"}, new String[]{"com.xiaoji.gamehub", "com.gamesir.gamehub", "com.xiaoji.egggame"}};
-    private static final String[] WIN_NAMES = {"Bionic Hub", "Winlator CN", "盖世游戏"};
     private static JSONObject langCache = null;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private boolean wantBep = false;
@@ -94,7 +92,6 @@ public class MainActivity extends Activity {
     private String onlineCompat = "";
     private boolean onlineSortHits = false;
     private boolean pendingPermRefresh = false;
-    private int selWinlator = 0;
     private File pendingExport = null;
 
     private void handleIncoming(Intent intent) {
@@ -572,106 +569,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private TextView chip(String str, int i) {
-        TextView textView = new TextView(this);
-        textView.setText(str);
-        textView.setTextSize(13.0f);
-        textView.setTextColor(-1);
-        textView.setGravity(17);
-        textView.setIncludeFontPadding(false);
-        textView.setBackground(Ui.round(i, Ui.dp(this, 18.0f)));
-        textView.setPadding(Ui.dp(this, 16.0f), Ui.dp(this, 9.0f), Ui.dp(this, 16.0f), Ui.dp(this, 9.0f));
-        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-2, -2);
-        layoutParams.setMargins(Ui.dp(this, 10.0f), 0, 0, 0);
-        textView.setLayoutParams(layoutParams);
-        return textView;
-    }
-
-    private String installedPkg(int i) {
-        for (String str : WIN_PKGS[i]) {
-            if (pkgInstalled(str)) {
-                return str;
-            }
-        }
-        return null;
-    }
-
-    public boolean launchPkg(String str) {
-        try {
-            Intent launchIntentForPackage = getPackageManager().getLaunchIntentForPackage(str);
-            if (launchIntentForPackage == null) {
-                return false;
-            }
-            startActivity(launchIntentForPackage);
-            return true;
-        } catch (Throwable th) {
-            return false;
-        }
-    }
-
-    private boolean pkgInstalled(String str) {
-        try {
-            getPackageManager().getPackageInfo(str, 0);
-            return true;
-        } catch (Throwable th) {
-            try {
-                return getPackageManager().getLaunchIntentForPackage(str) != null;
-            } catch (Throwable th2) {
-                return false;
-            }
-        }
-    }
-
-    private void showChooser(String str, String str2, String[] strArr, final Runnable[] runnableArr) {
-        final Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(1);
-        LinearLayout linearLayout = new LinearLayout(this);
-        linearLayout.setOrientation(1);
-        linearLayout.setBackground(Ui.round(Ui.CARD, Ui.dp(this, 18.0f)));
-        int iDp = Ui.dp(this, 20.0f);
-        linearLayout.setPadding(iDp, iDp, iDp, iDp);
-        linearLayout.addView(Ui.tv(this, str, 18.0f, Ui.TEXT));
-        if (str2 != null) {
-            TextView textViewTv = Ui.tv(this, str2, 13.0f, Ui.SUB);
-            textViewTv.setPadding(0, Ui.dp(this, 6.0f), 0, 0);
-            linearLayout.addView(textViewTv);
-        }
-        for (int i = 0; i < strArr.length; i++) {
-            TextView textViewTv2 = Ui.tv(this, strArr[i], 16.0f, Ui.TEXT);
-            textViewTv2.setGravity(17);
-            textViewTv2.setPadding(Ui.dp(this, 16.0f), Ui.dp(this, 15.0f), Ui.dp(this, 16.0f), Ui.dp(this, 15.0f));
-            textViewTv2.setBackground(Ui.round(Ui.CARD2, Ui.dp(this, 12.0f)));
-            LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, -2);
-            layoutParams.setMargins(0, Ui.dp(this, 10.0f), 0, 0);
-            textViewTv2.setLayoutParams(layoutParams);
-            final int si = i;
-            textViewTv2.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View view) {
-                    dialog.dismiss();
-                    runnableArr[si].run();
-                }
-            });
-            linearLayout.addView(textViewTv2);
-        }
-        TextView textViewTv3 = Ui.tv(this, "取消", 15.0f, Ui.SUB);
-        textViewTv3.setGravity(17);
-        textViewTv3.setPadding(0, Ui.dp(this, 16.0f), 0, Ui.dp(this, 4.0f));
-        textViewTv3.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                dialog.dismiss();
-            }
-        });
-        linearLayout.addView(textViewTv3);
-        dialog.setContentView(linearLayout);
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(0));
-            window.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.88f), -2);
-        }
-        dialog.show();
-    }
 
     public void doBackupSaves() {
         int iBackupLimit = Core.backupLimit(this);
@@ -2082,155 +1979,6 @@ public class MainActivity extends Activity {
         dir.delete();
     }
 
-    public void enterWith(int i, String str, String str2) {
-        if (i == 2) {
-            showGamesirHint(str2);
-        } else {
-            launchPkg(str2);
-            Ui.toast(this, "已打开 " + str + "，点击容器即可进入游戏");
-        }
-    }
-
-    private void showGamesirHint(final String str) {
-        if (Core.prefs(this).getBoolean("gamesir_no_hint", false)) {
-            launchPkg(str);
-            Ui.toast(this, "已打开 盖世游戏");
-            return;
-        }
-        final CheckBox checkBox = new CheckBox(this);
-        int iDp = Ui.dp(this, 16.0f);
-        checkBox.setPadding(iDp, Ui.dp(this, 4.0f), iDp, 0);
-        checkBox.setText("不再提醒");
-        checkBox.setTextColor(-12303292);
-        AlertDialog alertDialogCreate = new AlertDialog.Builder(this).setTitle("准备用 盖世游戏 运行").setMessage("打开后请按下面操作把游戏加进去：\n\n① 登录自己的账号\n\n② 选择 游戏库 → 导入游戏\n\n③ 选择启动程序(.exe) → 找到你存放游戏的目录 → CasualtiesUnknown.exe\n\n④ 启动游戏：\nCasualtiesUnknown.exe\n\n即可").setView(checkBox).setPositiveButton("打开", new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface dialogInterface, int i) {
-                if (checkBox.isChecked()) {
-                    Core.prefs(MainActivity.this).edit().putBoolean("gamesir_no_hint", true).apply();
-                }
-                MainActivity.this.launchPkg(str);
-            }
-        }).setNegativeButton("取消", (DialogInterface.OnClickListener) null).create();
-        alertDialogCreate.setOnShowListener(new DialogInterface.OnShowListener() {
-            @Override
-            public void onShow(DialogInterface dialogInterface) {
-                AlertDialog alertDialog = (AlertDialog) dialogInterface;
-                alertDialog.getButton(-1).setAllCaps(false);
-                alertDialog.getButton(-2).setAllCaps(false);
-            }
-        });
-        alertDialogCreate.show();
-    }
-
-    public void enterGame() {
-        ArrayList arrayList = new ArrayList();
-        ArrayList arrayList2 = new ArrayList();
-        ArrayList arrayList3 = new ArrayList();
-        for (int i = 0; i < WIN_PKGS.length; i++) {
-            String strInstalledPkg = installedPkg(i);
-            if (strInstalledPkg != null) {
-                arrayList.add(WIN_NAMES[i]);
-                arrayList2.add(strInstalledPkg);
-                arrayList3.add(Integer.valueOf(i));
-            }
-        }
-        if (arrayList2.isEmpty()) {
-            new AlertDialog.Builder(this).setTitle("还没有安装 Winlator").setMessage("游戏需要 Winlator 才能运行。\n要现在去安装吗？").setPositiveButton("去安装", new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface dialogInterface, int i2) {
-                    MainActivity.this.finishInstall();
-                }
-            }).setNegativeButton("取消", (DialogInterface.OnClickListener) null).show();
-            return;
-        }
-        if (arrayList2.size() == 1) {
-            enterWith(((Integer) arrayList3.get(0)).intValue(), (String) arrayList.get(0), (String) arrayList2.get(0));
-            return;
-        }
-        Runnable[] runnableArr = new Runnable[arrayList2.size()];
-        for (int i2 = 0; i2 < arrayList2.size(); i2++) {
-            final String str = (String) arrayList2.get(i2);
-            final String str2 = (String) arrayList.get(i2);
-            final int iIntValue = ((Integer) arrayList3.get(i2)).intValue();
-            runnableArr[i2] = new Runnable() {
-                @Override
-                public void run() {
-                    MainActivity.this.enterWith(iIntValue, str2, str);
-                }
-            };
-        }
-        showChooser("检测到多个运行环境", "选择用哪个打开游戏：", (String[]) arrayList.toArray(new String[0]), runnableArr);
-    }
-
-    public void chooseWinlator(int i) {
-        try {
-            chooseWinlator0(i);
-        } catch (Throwable th) {
-            Log.e("CU", "chooseWinlator failed", th);
-            crashPage(th);
-        }
-    }
-
-    private void chooseWinlator0(int i) {
-        String[] strArr;
-        String str;
-        if (installedPkg(i) != null) {
-            this.sp.edit().putBoolean("setup_done", true).apply();
-            showMain(0);
-            return;
-        }
-        if (i != 2) {
-            this.sp.edit().putBoolean("setup_done", true).apply();
-            if (i == 0) {
-                strArr = new String[]{"Bionic Hub V3.9.9Beta.1_AndroBench.apk", "Bionic Hub_v3.9.9Beta.1.apk", "bionichub.apk"};
-            } else {
-                strArr = new String[]{"winlator-cn.apk", "WinlatorCN.apk", "winlator.cn.apk"};
-            }
-            File fileFindPackage = Core.findPackage(strArr);
-            if (fileFindPackage == null) {
-                if (i == 0) {
-                    str = "https://pan.quark.cn/s/98269f1f7dbe#/list/share";
-                } else {
-                    str = "http://52emu.cn/wp/376.html";
-                }
-                new AlertDialog.Builder(this).setTitle("还没有 " + (i == 0 ? "Bionic Hub" : "Winlator CN")).setMessage("可以到下面这个地址获取：\n\n" + str + "\n\n要现在打开吗？").setPositiveButton("打开链接", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialogInterface, int i2) {
-                        MainActivity.this.openUrl(str);
-                    }
-                }).setNeutralButton("复制链接", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialogInterface, int i2) {
-                        ((ClipboardManager) MainActivity.this.getSystemService("clipboard")).setPrimaryClip(ClipData.newPlainText("link", str));
-                        Ui.toast(MainActivity.this, "链接已复制");
-                    }
-                }).setNegativeButton("取消", (DialogInterface.OnClickListener) null).show();
-                return;
-            }
-            try {
-                Installer.installApk(this, fileFindPackage);
-                showMain(0);
-                return;
-            } catch (Throwable th) {
-                showMain(0);
-                Ui.alert(this, "安装失败", String.valueOf(th));
-                return;
-            }
-        }
-        new AlertDialog.Builder(this).setTitle("还没有 盖世游戏").setMessage("会自动根据设备进行配置，推荐小白使用。\n\n可以到下面这个地址获取：\n\nhttps://gamehub.xiaoji.com/zh-cn/\n\n要现在打开吗？").setPositiveButton("打开链接", new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface dialogInterface, int i2) {
-                MainActivity.this.openUrl("https://gamehub.xiaoji.com/zh-cn/");
-            }
-        }).setNeutralButton("复制链接", new DialogInterface.OnClickListener() {
-            @Override
-            public void onClick(DialogInterface dialogInterface, int i2) {
-                ((ClipboardManager) MainActivity.this.getSystemService("clipboard")).setPrimaryClip(ClipData.newPlainText("link", "https://gamehub.xiaoji.com/zh-cn/"));
-                Ui.toast(MainActivity.this, "链接已复制");
-            }
-        }).setNegativeButton("取消", (DialogInterface.OnClickListener) null).show();
-    }
-
     public void showMain(int i) {
         this.inInstall = false;
         View viewTabLang;
@@ -2325,16 +2073,23 @@ public class MainActivity extends Activity {
         textViewTv.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1.0f));
         linearLayout.addView(textViewTv);
         int iAccentDark = Theme.accentDark();
-        if (zHasGame) {
-            TextView textViewChip = chip("进入游戏", iAccentDark);
-            textViewChip.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View view) {
-                    MainActivity.this.enterGame();
-                }
-            });
-            linearLayout.addView(textViewChip);
-        }
+        textViewTv.setSingleLine(true);
+        textViewTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        Button instBtn = Ui.smallBtn(this, "切换游戏实例", Theme.accentDark());
+        instBtn.setTextSize(12.5f);
+        instBtn.setSingleLine(true);
+        instBtn.setIncludeFontPadding(false);
+        instBtn.setPadding(Ui.dp(this, 10.0f), Ui.dp(this, 7.0f), Ui.dp(this, 10.0f), Ui.dp(this, 7.0f));
+        instBtn.setMinWidth(0);
+        instBtn.setMinimumWidth(0);
+        instBtn.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+        instBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                Instances.manage(MainActivity.this);
+            }
+        });
+        linearLayout.addView(instBtn);
         linearLayoutCard.addView(linearLayout);
         long size = Core.size(Core.gameDir());
         int __mods = Core.scanMods().size();
@@ -2559,16 +2314,14 @@ public class MainActivity extends Activity {
         LinearLayout column = Ui.column(this);
         column.addView(Ui.pageHeader(this, "在 线 模 组", "社区索引里的模组，点一下就能装"));
 
-        LinearLayout top = Ui.card(this);
-        top.addView(Ui.cardHeader(this, "社区索引", "来自 rblh.cn 的公开索引，下载后自动装进 BepInEx/plugins。"));
-        final TextView status = Ui.tv(this, "正在加载…", 13.0f, Ui.SUB);
-        top.addView(status);
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(0);
+        actions.setPadding(0, 0, 0, Ui.dp(this, 6.0f));
         Button refresh = Ui.smallBtn(this, "刷新", Ui.CARD2);
         refresh.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
+                MainActivity.this.onlineAll = new java.util.ArrayList<Online.Item>();
                 MainActivity.this.showOnline();
             }
         });
@@ -2579,44 +2332,66 @@ public class MainActivity extends Activity {
                 MainActivity.this.openUrl("https://rblh.cn/cu/submit");
             }
         });
-        Button back = Ui.smallBtn(this, "← 返回模组页", Ui.CARD2);
+        Button back = Ui.smallBtn(this, "← 返回", Ui.CARD2);
         back.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
                 MainActivity.this.showMain(1);
             }
         });
-        actions.addView(refresh);
-        actions.addView(submit);
-        actions.addView(back);
-        top.addView(actions);
-        column.addView(top);
+        actions.addView(refresh, weighted(1.0f));
+        actions.addView(submit, weighted(1.0f));
+        actions.addView(back, weighted(1.0f));
+        column.addView(actions);
 
+        LinearLayout searchRow = new LinearLayout(this);
+        searchRow.setOrientation(0);
+        searchRow.setGravity(16);
         EditText search = new EditText(this);
-        search.setHint("搜索名称 / 作者 / 简介");
+        search.setHint("搜索模组 / 作者 / 简介");
         search.setSingleLine(true);
         search.setTextSize(14.0f);
         search.setTextColor(Ui.TEXT);
         search.setHintTextColor(Ui.SUB);
-        search.setBackground(Ui.round(Ui.CARD, Ui.dp(this, 12.0f)));
+        search.setBackground(Ui.roundStroke(Ui.CARD, Ui.CARD3, Ui.dp(this, 14.0f), Ui.dp(this, 1.0f)));
         int sp = Ui.dp(this, 14.0f);
-        search.setPadding(sp, Ui.dp(this, 10.0f), sp, Ui.dp(this, 10.0f));
-        column.addView(search);
+        search.setPadding(sp, Ui.dp(this, 9.0f), sp, Ui.dp(this, 9.0f));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        searchRow.addView(search, slp);
+        final Button sort = Ui.smallBtn(this, "默认排序", Ui.CARD2);
+        sort.setTextSize(12.5f);
+        LinearLayout.LayoutParams sortLp = new LinearLayout.LayoutParams(-2, -2);
+        sortLp.leftMargin = Ui.dp(this, 8.0f);
+        sortLp.topMargin = 0;
+        sort.setLayoutParams(sortLp);
+        sort.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                MainActivity.this.onlineSortHits = !MainActivity.this.onlineSortHits;
+                sort.setText(MainActivity.this.onlineSortHits ? "按下载量" : "默认排序");
+                MainActivity.this.renderOnline();
+            }
+        });
+        searchRow.addView(sort);
+        column.addView(searchRow);
 
         final String[] chipLabels = {"全部", "正式版", "试玩版", "待确认"};
         final String[] chipValues = {"", "release", "demo", "unknown"};
         final java.util.List<TextView> chipViews = new java.util.ArrayList<TextView>();
         final LinearLayout chips = new LinearLayout(this);
         chips.setOrientation(0);
+        LinearLayout.LayoutParams chipsLp = new LinearLayout.LayoutParams(-1, -2);
+        chipsLp.topMargin = Ui.dp(this, 10.0f);
+        chips.setLayoutParams(chipsLp);
         for (int i = 0; i < chipLabels.length; i++) {
             final int idx = i;
             final TextView chip = new TextView(this);
             chip.setText(chipLabels[i]);
             chip.setTextSize(13.0f);
             chip.setGravity(17);
-            chip.setPadding(0, Ui.dp(this, 8.0f), 0, Ui.dp(this, 8.0f));
+            chip.setPadding(0, Ui.dp(this, 7.0f), 0, Ui.dp(this, 7.0f));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1.0f);
-            lp.setMargins(Ui.dp(this, 4.0f), 0, Ui.dp(this, 4.0f), 0);
+            lp.setMargins(Ui.dp(this, 3.0f), 0, Ui.dp(this, 3.0f), 0);
             chip.setLayoutParams(lp);
             chip.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -2631,16 +2406,9 @@ public class MainActivity extends Activity {
         }
         column.addView(chips);
 
-        final Button sort = Ui.smallBtn(this, "排序：默认", Ui.CARD2);
-        sort.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                MainActivity.this.onlineSortHits = !MainActivity.this.onlineSortHits;
-                sort.setText(MainActivity.this.onlineSortHits ? "排序：下载量" : "排序：默认");
-                MainActivity.this.renderOnline();
-            }
-        });
-        column.addView(sort);
+        final TextView status = Ui.tv(this, "正在加载…", 12.5f, Ui.SUB);
+        status.setPadding(Ui.dp(this, 2.0f), Ui.dp(this, 10.0f), 0, Ui.dp(this, 4.0f));
+        column.addView(status);
 
         final LinearLayout listBox = Ui.column(this);
         column.addView(listBox);
@@ -2662,7 +2430,8 @@ public class MainActivity extends Activity {
             @Override
             public void afterTextChanged(android.text.Editable e) {
                 MainActivity.this.onlineQuery = e.toString().trim().toLowerCase();
-                MainActivity.this.renderOnline();
+                MainActivity.this.ui.removeCallbacks(MainActivity.this.onlineSearchTick);
+                MainActivity.this.ui.postDelayed(MainActivity.this.onlineSearchTick, 160L);
             }
         });
 
@@ -2695,6 +2464,351 @@ public class MainActivity extends Activity {
                 }
             }
         }).start();
+    }
+
+    private final Runnable onlineSearchTick = new Runnable() {
+        @Override
+        public void run() {
+            renderOnline();
+        }
+    };
+
+    // ---------------- N 网（免 Key） ----------------
+    private final java.util.List<Nexus.Mod> nexusAll = new java.util.ArrayList<Nexus.Mod>();
+    private LinearLayout nexusListBox;
+    private TextView nexusStatus;
+    private Button nexusMore;
+    private String nexusKeyword = "";
+    private String nexusSort = "downloads";
+    private java.util.List<TextView> nexusChips;
+
+    public void showNexus() {
+        LinearLayout column = Ui.column(this);
+        column.addView(Ui.pageHeader(this, "N 网模组", "免 API Key：列表走匿名接口，下载走内嵌网页"));
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(0);
+        actions.setPadding(0, 0, 0, Ui.dp(this, 6.0f));
+        Button refresh = Ui.smallBtn(this, "刷新", Ui.CARD2);
+        refresh.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                MainActivity.this.nexusAll.clear();
+                MainActivity.this.showNexus();
+            }
+        });
+        Button back = Ui.smallBtn(this, "← 返回", Ui.CARD2);
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                MainActivity.this.showMain(1);
+            }
+        });
+        actions.addView(refresh, weighted(1.0f));
+        actions.addView(back, weighted(1.0f));
+        column.addView(actions);
+
+        LinearLayout searchRow = new LinearLayout(this);
+        searchRow.setOrientation(0);
+        searchRow.setGravity(16);
+        EditText search = new EditText(this);
+        search.setHint("搜索 N 网模组");
+        search.setSingleLine(true);
+        search.setTextSize(14.0f);
+        search.setTextColor(Ui.TEXT);
+        search.setHintTextColor(Ui.SUB);
+        search.setBackground(Ui.roundStroke(Ui.CARD, Ui.CARD3, Ui.dp(this, 14.0f), Ui.dp(this, 1.0f)));
+        int sp = Ui.dp(this, 14.0f);
+        search.setPadding(sp, Ui.dp(this, 9.0f), sp, Ui.dp(this, 9.0f));
+        searchRow.addView(search, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        Button go = Ui.smallBtn(this, "搜索", Theme.accentDark());
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-2, -2);
+        glp.leftMargin = Ui.dp(this, 8.0f);
+        glp.topMargin = 0;
+        go.setLayoutParams(glp);
+        go.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                MainActivity.this.nexusOffset = 0;
+                MainActivity.this.nexusAll.clear();
+                MainActivity.this.fetchNexus();
+            }
+        });
+        searchRow.addView(go);
+        column.addView(searchRow);
+
+        final String[] labels = {"下载量", "点赞", "最近更新"};
+        final String[] sorts = {"downloads", "endorsements", "updatedAt"};
+        final java.util.List<TextView> chips = new java.util.ArrayList<TextView>();
+        LinearLayout chipRow = new LinearLayout(this);
+        chipRow.setOrientation(0);
+        LinearLayout.LayoutParams chipRowLp = new LinearLayout.LayoutParams(-1, -2);
+        chipRowLp.topMargin = Ui.dp(this, 10.0f);
+        chipRow.setLayoutParams(chipRowLp);
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            final TextView chip = new TextView(this);
+            chip.setText(labels[i]);
+            chip.setTextSize(13.0f);
+            chip.setGravity(17);
+            chip.setPadding(0, Ui.dp(this, 7.0f), 0, Ui.dp(this, 7.0f));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1.0f);
+            lp.setMargins(Ui.dp(this, 3.0f), 0, Ui.dp(this, 3.0f), 0);
+            chip.setLayoutParams(lp);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View view) {
+                    MainActivity.this.nexusSort = sorts[idx];
+                    MainActivity.this.paintNexusChips(nexusChips, sorts);
+                    MainActivity.this.nexusOffset = 0;
+                    MainActivity.this.nexusAll.clear();
+                    MainActivity.this.fetchNexus();
+                }
+            });
+            chips.add(chip);
+            chipRow.addView(chip);
+        }
+        column.addView(chipRow);
+        this.nexusChips = chips;
+        paintNexusChips(chips, sorts);
+
+        final TextView status = Ui.tv(this, "正在加载…", 12.5f, Ui.SUB);
+        status.setPadding(Ui.dp(this, 2.0f), Ui.dp(this, 10.0f), 0, Ui.dp(this, 4.0f));
+        column.addView(status);
+        this.nexusStatus = status;
+
+        final LinearLayout listBox = Ui.column(this);
+        column.addView(listBox);
+        this.nexusListBox = listBox;
+
+        Button more = Ui.smallBtn(this, "加载更多", Ui.CARD2);
+        more.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                MainActivity.this.fetchNexus();
+            }
+        });
+        column.addView(more);
+        this.nexusMore = more;
+        this.nexusMore.setVisibility(View.GONE);
+
+        setPage(Ui.scroll(this, column));
+
+        final Runnable tick = new Runnable() {
+            @Override
+            public void run() {
+                MainActivity.this.nexusOffset = 0;
+                MainActivity.this.nexusAll.clear();
+                MainActivity.this.fetchNexus();
+            }
+        };
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable e) {
+                MainActivity.this.nexusKeyword = e.toString().trim();
+                MainActivity.this.ui.removeCallbacks(tick);
+                MainActivity.this.ui.postDelayed(tick, 400L);
+            }
+        });
+        this.nexusOffset = 0;
+        fetchNexus();
+    }
+
+    private void paintNexusChips(java.util.List<TextView> chips, String[] sorts) {
+        if (chips == null) {
+            return;
+        }
+        for (int i = 0; i < chips.size(); i++) {
+            boolean selected = sorts[i].equals(nexusSort);
+            chips.get(i).setTextColor(selected ? 0xFFFFFFFF : Ui.SUB);
+            chips.get(i).setBackground(Ui.round(selected ? Theme.accent() : Ui.CARD2, Ui.dp(this, 15.0f)));
+        }
+    }
+
+    private int nexusOffset = 0;
+    private boolean nexusLoading = false;
+
+    private void fetchNexus() {
+        if (nexusLoading) {
+            return;
+        }
+        nexusLoading = true;
+        final int offset = nexusOffset;
+        final String kw = nexusKeyword;
+        final String sort = nexusSort;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final java.util.List<Nexus.Mod> items = Nexus.list(kw, sort, offset, 20);
+                    ui.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            nexusLoading = false;
+                            if (offset == 0) {
+                                nexusAll.clear();
+                            }
+                            nexusAll.addAll(items);
+                            nexusOffset = offset + items.size();
+                            renderNexus();
+                        }
+                    });
+                } catch (final Throwable th) {
+                    ui.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            nexusLoading = false;
+                            if (nexusStatus != null) {
+                                nexusStatus.setText("加载失败：" + th);
+                            }
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    private void renderNexus() {
+        if (nexusListBox == null) {
+            return;
+        }
+        nexusListBox.removeAllViews();
+        if (nexusStatus != null) {
+            nexusStatus.setText(nexusKeyword.length() > 0 ? ("搜索「" + nexusKeyword + "」· 共 " + nexusAll.size() + " 个") : ("已加载 " + nexusAll.size() + " 个"));
+        }
+        if (nexusAll.isEmpty()) {
+            nexusListBox.addView(Ui.desc(this, "没有找到模组"));
+        }
+        for (int i = 0; i < nexusAll.size(); i++) {
+            nexusListBox.addView(nexusCard(nexusAll.get(i)));
+        }
+        if (nexusMore != null) {
+            nexusMore.setVisibility(nexusAll.size() > 0 && nexusAll.size() % 20 == 0 ? View.VISIBLE : View.GONE);
+        }
+        Skin.apply(this);
+    }
+
+    private final java.util.HashMap<Integer, String[]> nexusTr = new java.util.HashMap<Integer, String[]>();
+
+    private View nexusCard(final Nexus.Mod m) {
+        LinearLayout card = Ui.card(this);
+        String[] tr = nexusTr.get(m.modId);
+        final TextView title = Ui.tv(this, tr != null ? tr[0] : m.name, 15.5f, Ui.TEXT);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(title);
+        final TextView summaryView;
+        String summaryText = tr != null ? tr[1] : m.summary;
+        if (summaryText != null && summaryText.length() > 0) {
+            summaryView = Ui.tv(this, summaryText, 12.5f, Ui.SUB);
+            summaryView.setLineSpacing(Ui.dp(this, 3.0f), 1.0f);
+            summaryView.setPadding(0, Ui.dp(this, 4.0f), 0, Ui.dp(this, 2.0f));
+            card.addView(summaryView);
+        } else {
+            summaryView = null;
+        }
+        String meta = "作者 " + (m.author.length() > 0 ? m.author : "—")
+                + "  ·  下载 " + m.downloads
+                + "  ·  赞 " + m.endorsements
+                + (m.version.length() > 0 ? "  ·  v" + m.version : "");
+        card.addView(Ui.desc(this, meta));
+        if (m.category != null && m.category.length() > 0) {
+            TextView cat = Ui.tv(this, m.category, 12.0f, Theme.accent());
+            cat.setPadding(0, Ui.dp(this, 4.0f), 0, Ui.dp(this, 2.0f));
+            card.addView(cat);
+        }
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(0);
+        Button btn = Ui.smallBtn(this, "去 N 网下载", Theme.accentDark());
+        btn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                Nexus.openWeb(MainActivity.this, m.modId, m.name, new Nexus.WebDone() {
+                    @Override
+                    public void onFinished(final boolean ok, final String message) {
+                        if (ok) {
+                            Ui.toast(MainActivity.this, "安装完成");
+                        }
+                    }
+                });
+            }
+        });
+        row.addView(btn, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        final Button trBtn = Ui.smallBtn(this, nexusTr.containsKey(m.modId) ? "已翻译" : "翻译", 0xFF3B82F6);
+        trBtn.setTextColor(0xFFFFFFFF);
+        trBtn.setTextSize(12.5f);
+        trBtn.setPadding(Ui.dp(this, 10.0f), Ui.dp(this, 7.0f), Ui.dp(this, 10.0f), Ui.dp(this, 7.0f));
+        trBtn.setMinWidth(0);
+        trBtn.setMinimumWidth(0);
+        trBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                if (nexusTr.containsKey(m.modId)) {
+                    return;
+                }
+                if (m.summary == null || m.summary.length() == 0) {
+                    Ui.toast(MainActivity.this, "没有可翻译的内容");
+                    return;
+                }
+                trBtn.setEnabled(false);
+                trBtn.setText("翻译中…");
+                Tr.translatePair(MainActivity.this, m.name, m.summary, new Tr.Cb() {
+                    @Override
+                    public void done(final boolean ok, final String text) {
+                        ui.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                trBtn.setEnabled(true);
+                                if (!ok) {
+                                    trBtn.setText("翻译");
+                                    Ui.toast(MainActivity.this, "翻译失败：" + text);
+                                    return;
+                                }
+                                String[] parts = text.split("\n", 2);
+                                String tName = parts.length > 0 ? parts[0].trim() : m.name;
+                                String tSum = parts.length > 1 ? parts[1] : m.summary;
+                                if (tName.startsWith("《") && tName.endsWith("》") && tName.length() > 2) {
+                                    tName = tName.substring(1, tName.length() - 1);
+                                }
+                                String shownName = tName.length() > 0 && !tName.equalsIgnoreCase(m.name) ? (m.name + "(" + tName + ")") : m.name;
+                                nexusTr.put(m.modId, new String[]{shownName, tSum});
+                                title.setText(shownName);
+                                if (summaryView != null) {
+                                    summaryView.setText(tSum);
+                                }
+                                trBtn.setText("已翻译");
+                                Ui.toast(MainActivity.this, "已翻译（渠道：" + trChannelName() + "）");
+                            }
+                        });
+                    }
+                });
+            }
+        });
+        LinearLayout.LayoutParams trlp = new LinearLayout.LayoutParams(-2, -2);
+        trlp.leftMargin = Ui.dp(this, 6.0f);
+        row.addView(trBtn, trlp);
+        card.addView(row);
+        return card;
+    }
+
+    private String trChannelName() {
+        String ch = Tr.channel(this);
+        return "baidu".equals(ch) ? "百度翻译" : ("deepl".equals(ch) ? "DeepL" : "免费");
+    }
+
+    private LinearLayout.LayoutParams weighted(float w) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, w);
+        lp.leftMargin = Ui.dp(this, 3.0f);
+        lp.rightMargin = Ui.dp(this, 3.0f);
+        lp.topMargin = 0;
+        return lp;
     }
 
     private LinearLayout onlineListBox;
@@ -2758,7 +2872,7 @@ public class MainActivity extends Activity {
             });
         }
         if (onlineStatus != null) {
-            onlineStatus.setText("共 " + out.size() + " 个（总计 " + onlineAll.size() + "）");
+            onlineStatus.setText(out.size() == onlineAll.size() ? ("共 " + out.size() + " 个模组") : ("筛选出 " + out.size() + " 个 · 共 " + onlineAll.size() + " 个"));
         }
         if (out.isEmpty()) {
             onlineListBox.addView(Ui.desc(this, "没有匹配的模组"));
@@ -2767,13 +2881,29 @@ public class MainActivity extends Activity {
         for (int i = 0; i < out.size(); i++) {
             onlineListBox.addView(onlineCard(out.get(i), i));
         }
+        // 列表是异步加进来的，重新套一遍外观（主题 / 玻璃）
+        Skin.apply(this);
     }
 
     private View onlineCard(final Online.Item item, int idx) {
         LinearLayout card = Ui.card(this);
-        TextView title = Ui.tv(this, item.name, 16.0f, Ui.TEXT);
+        boolean installed = Online.installed(this, item);
+        String state = item.stateText();
+        boolean blocked = state.length() > 0;
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(0);
+        head.setGravity(16);
+        TextView title = Ui.tv(this, item.name, 15.5f, Ui.TEXT);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        card.addView(title);
+        title.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1.0f));
+        head.addView(title);
+        if (installed) {
+            TextView done = Ui.tv(this, blocked ? "不兼容" : "已安装", 12.0f, blocked ? Ui.DANGER : Theme.accent());
+            head.addView(done);
+        }
+        card.addView(head);
+
         String meta = (item.version != null && item.version.length() > 0 ? "v" + item.version : "")
                 + (item.author != null && item.author.length() > 0 ? "  ·  " + item.author : "")
                 + (item.size > 0 ? "  ·  " + Core.human(item.size) : "")
@@ -2784,19 +2914,19 @@ public class MainActivity extends Activity {
         if (item.summary != null && item.summary.length() > 0) {
             card.addView(Ui.desc(this, item.summary));
         }
-        String state = item.stateText();
-        if (state.length() > 0) {
-            TextView warn = Ui.tv(this, state, 12.0f, Ui.DANGER);
-            warn.setPadding(0, Ui.dp(this, 4.0f), 0, 0);
-            card.addView(warn);
-        }
         String tags = item.tagText();
         if (tags.length() > 0) {
             TextView tagView = Ui.tv(this, tags, 12.0f, Theme.accent());
-            tagView.setPadding(0, Ui.dp(this, 6.0f), 0, Ui.dp(this, 6.0f));
+            tagView.setPadding(0, Ui.dp(this, 5.0f), 0, Ui.dp(this, 2.0f));
             card.addView(tagView);
         }
-        final Button btn = Ui.smallBtn(this, "下载并安装", Theme.accentDark());
+        if (blocked) {
+            TextView warn = Ui.tv(this, state, 12.0f, Ui.DANGER);
+            warn.setPadding(0, Ui.dp(this, 2.0f), 0, Ui.dp(this, 2.0f));
+            card.addView(warn);
+        }
+        final Button btn = Ui.smallBtn(this, blocked ? "不可安装" : (installed ? "重新安装" : "下载并安装"), blocked ? Ui.CARD2 : (installed ? Ui.CARD2 : Theme.accentDark()));
+        btn.setEnabled(!blocked);
         btn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
@@ -2900,7 +3030,7 @@ public class MainActivity extends Activity {
         buttonSmallBtn2.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
-                MainActivity.this.openUrl(MainActivity.URL_NEXUS);
+                MainActivity.this.showNexus();
             }
         });
         Button buttonSmallBtn3 = Ui.smallBtn(this, "本地导入", Ui.CARD2);
@@ -3225,6 +3355,7 @@ public class MainActivity extends Activity {
         LinkRowStyle(linearLayout2);
         linearLayoutCard4.addView(linearLayout2);
         linearLayoutColumn.addView(linearLayoutCard4);
+        Tr.attach(this, linearLayoutColumn);
         Skin.attach(this, linearLayoutColumn);
         Tools.attach(this, linearLayoutColumn);
         Instances.attach(this, linearLayoutColumn);

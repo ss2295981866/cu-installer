@@ -77,7 +77,7 @@ public class Core {
             if (v != null && v.trim().length() > 0) {
                 return v.trim();
             }
-            File log = new File(gameDir(), "BepInEx/LogOutput.log");
+            File log = new File(bepinexDir(), "LogOutput.log");
             String head = readSmall(log);
             if (head != null) {
                 java.util.regex.Matcher m = java.util.regex.Pattern.compile("BepInEx\\s+([0-9][0-9.]*)").matcher(head);
@@ -117,7 +117,19 @@ public class Core {
     }
 
     public static File bepinexDir() {
-        return new File(gameDir(), "BepInEx");
+        File g = gameDir();
+        File local = new File(g, "BepInEx");
+        // 常见移植版：游戏目录直接放在 BepInEx 目录里
+        //   .../BepInEx/<游戏目录>/CasualtiesUnknown.exe  → BepInEx 在上一层
+        //   .../BepInEx/CasualtiesUnknown.exe            → BepInEx 就是游戏目录本身
+        if (g.getName().equalsIgnoreCase("BepInEx")) {
+            return g;
+        }
+        File parent = g.getParentFile();
+        if (parent != null && parent.getName().equalsIgnoreCase("BepInEx")) {
+            return parent;
+        }
+        return local;
     }
 
     public static File pluginsDir() {
@@ -389,15 +401,16 @@ public class Core {
         }
         Probe p = new Probe();
         try {
-            String script = "G=" + Root.quote(g) + "; "
+            String bep = bepinexDir().getAbsolutePath();
+            String script = "G=" + Root.quote(g) + "; B=" + Root.quote(bep) + "; "
                     + "echo E:$([ -e \"$G/CasualtiesUnknown.exe\" ] && echo 1 || echo 0); "
-                    + "echo B:$([ -e \"$G/BepInEx/core/BepInEx.dll\" ] && echo 1 || echo 0); "
+                    + "echo B:$([ -e \"$B/core/BepInEx.dll\" ] && echo 1 || echo 0); "
                     + "echo S:$(du -sb \"$G\" 2>/dev/null | cut -f1); "
-                    + "echo T:$([ -d \"$G/BepInEx/plugins/slots\" ] && echo 1 || echo 0); "
+                    + "echo T:$([ -d \"$B/plugins/slots\" ] && echo 1 || echo 0); "
                     + "echo F; find \"$G\" -maxdepth 5 -type d -name slots 2>/dev/null | head -1; "
-                    + "echo V:$(find \"$G/BepInEx/plugins\" -maxdepth 3 \\( -iname '*savemanager*' -o -iname '*savemgr*' -o -name '*存档*' \\) 2>/dev/null | wc -l); "
-                    + "echo D; find \"$G/BepInEx/plugins\" -maxdepth 2 -iname '*.dll' 2>/dev/null | head -300; "
-                    + "echo L; ls -1p \"$G/BepInEx/plugins\" 2>/dev/null";
+                    + "echo V:$(find \"$B/plugins\" -maxdepth 3 \\( -iname '*savemanager*' -o -iname '*savemgr*' -o -name '*存档*' \\) 2>/dev/null | wc -l); "
+                    + "echo D; find \"$B/plugins\" -maxdepth 2 -iname '*.dll' 2>/dev/null | head -300; "
+                    + "echo L; ls -1p \"$B/plugins\" 2>/dev/null";
             String out = Root.execNs(script);
             String[] lines = out.split("\n");
             java.util.List<String> plugins = new ArrayList<String>();

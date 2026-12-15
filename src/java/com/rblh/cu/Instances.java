@@ -45,9 +45,12 @@ public class Instances {
     }
 
     static String summary() {
-        List<File> listScan = scan();
         File fileGameDir = Core.gameDir();
-        return "当前：" + (fileGameDir == null ? "?" : fileGameDir.getName()) + "\u3000共 " + listScan.size() + " 个实例";
+        String base = "当前：" + (fileGameDir == null ? "?" : fileGameDir.getName());
+        if (sScanCache != null && System.currentTimeMillis() - sScanAt < 20000L) {
+            return base + "\u3000共 " + sScanCache.size() + " 个实例";
+        }
+        return base;
     }
 
     static boolean hasExe(File file) {
@@ -76,26 +79,79 @@ public class Instances {
         list.add(file);
     }
 
+    private static List<File> sScanCache;
+    private static long sScanAt;
+
+    static void invalidate() {
+        sScanCache = null;
+        sScanAt = 0L;
+    }
+
     static List<File> scan() {
+        long now = System.currentTimeMillis();
+        if (sScanCache != null && now - sScanAt < 20000L) {
+            return sScanCache;
+        }
         ArrayList arrayList = new ArrayList();
         String[] strArr = {Core.SD, Core.SD + "/Download", Core.SD + "/Documents", Core.SD + "/Games", Core.SD + "/PC", Core.SD + "/游戏"};
         for (int i = 0; i < 6; i++) {
             File file = new File(strArr[i]);
-            if (file.isDirectory()) {
-                if (hasExe(file)) {
-                    add(arrayList, file);
-                }
-                File[] fileArrListFiles = file.listFiles();
-                if (fileArrListFiles != null) {
-                    for (int i2 = 0; i2 < fileArrListFiles.length; i2++) {
-                        if (fileArrListFiles[i2].isDirectory() && hasExe(fileArrListFiles[i2])) {
-                            add(arrayList, fileArrListFiles[i2]);
-                        }
-                    }
+            if (!file.isDirectory()) {
+                continue;
+            }
+            if (hasExe(file)) {
+                add(arrayList, file);
+            }
+            File[] fileArrListFiles = file.listFiles();
+            if (fileArrListFiles == null) {
+                continue;
+            }
+            for (int i2 = 0; i2 < fileArrListFiles.length; i2++) {
+                if (fileArrListFiles[i2].isDirectory() && (hasExe(fileArrListFiles[i2]) || isBep(fileArrListFiles[i2]))) {
+                    add(arrayList, fileArrListFiles[i2]);
                 }
             }
+            scanDeep(file, arrayList, 0);
         }
+        sScanCache = arrayList;
+        sScanAt = now;
         return arrayList;
+    }
+
+    /** 再往下一层找（兼容游戏目录放在 BepInEx 里的移植版）。 */
+    private static void scanDeep(File dir, List<File> out, int depth) {
+        if (dir == null || depth > 1 || !dir.isDirectory()) {
+            return;
+        }
+        File[] children = dir.listFiles();
+        if (children == null) {
+            return;
+        }
+        for (int i = 0; i < children.length; i++) {
+            File one = children[i];
+            if (!one.isDirectory()) {
+                continue;
+            }
+            String name = one.getName();
+            if (name.startsWith(".") || name.equalsIgnoreCase("Android") || name.equalsIgnoreCase("DCIM")
+                    || name.equalsIgnoreCase("Pictures") || name.equalsIgnoreCase("Music") || name.equalsIgnoreCase("Movies")) {
+                continue;
+            }
+            File[] inner = one.listFiles();
+            if (inner == null) {
+                continue;
+            }
+            boolean found = false;
+            for (int k = 0; k < inner.length; k++) {
+                if (inner[k].isDirectory() && hasExe(inner[k])) {
+                    add(out, inner[k]);
+                    found = true;
+                }
+            }
+            if (!found) {
+                scanDeep(one, out, depth + 1);
+            }
+        }
     }
 
     static int activeIndex(List<File> list) {
@@ -113,7 +169,28 @@ public class Instances {
     }
 
     static void manage(final Activity activity) {
-        final List<File> listScan = scan();
+        // 扫描放后台做，避免在设置页/点按钮时卡住界面
+        if (sScanCache != null && System.currentTimeMillis() - sScanAt < 20000L) {
+            showManage(activity, sScanCache);
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                final List<File> list = scan();
+                activity.runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!activity.isFinishing()) {
+                            showManage(activity, list);
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private static void showManage(final Activity activity, final List<File> listScan) {
         int iActiveIndex = activeIndex(listScan);
         String[] strArr = new String[listScan.size() + 1];
         int i = 0;
@@ -124,7 +201,7 @@ public class Instances {
             strArr[i] = sb.toString();
             i++;
         }
-        strArr[listScan.size()] = "＋ 选择游戏目录…";
+        strArr[listScan.size()] = "＋ 选择游戏目录 / BepInEx 目录…";
         Skin.modal(activity, "游戏实例", strArr, -1, new Skin.Picker() {
             @Override
             public void pick(int i2) {
@@ -145,6 +222,7 @@ public class Instances {
             @Override
             public void onClick(DialogInterface dialogInterface, int i) {
                 Core.setCustomDir(activity, file.getAbsolutePath());
+                Instances.invalidate();
                 activity.recreate();
             }
         }).setNegativeButton("取消", (DialogInterface.OnClickListener) null).show();
@@ -362,18 +440,69 @@ public class Instances {
         }
     }
 
+    /** 这个目录是不是一个「BepInEx 实例」：自身是 BepInEx 根，或下一层有 BepInEx。 */
+    static boolean isBep(File dir) {
+        if (dir == null || !dir.isDirectory()) {
+            return false;
+        }
+        if (new File(dir, "core/BepInEx.dll").isFile() || new File(dir, "plugins").isDirectory()) {
+            return true;
+        }
+        File b = new File(dir, "BepInEx");
+        return b.isDirectory() && (new File(b, "core/BepInEx.dll").isFile() || new File(b, "plugins").isDirectory());
+    }
+
     static File findGame(File file) {
         if (hasExe(file)) {
             return file;
         }
-        File[] fileArrListFiles = file.listFiles();
-        if (fileArrListFiles != null) {
-            for (int i = 0; i < fileArrListFiles.length; i++) {
-                if (fileArrListFiles[i].isDirectory() && hasExe(fileArrListFiles[i])) {
-                    return fileArrListFiles[i];
+        File deep = findGameDeep(file, 0);
+        if (deep != null) {
+            return deep;
+        }
+        // 移植版：允许直接把 BepInEx 目录（或含 BepInEx 的目录）加为实例
+        if (isBep(file)) {
+            return file;
+        }
+        File[] list = file.listFiles();
+        if (list != null) {
+            for (int i = 0; i < list.length; i++) {
+                if (list[i].isDirectory() && isBep(list[i])) {
+                    return list[i];
                 }
             }
+        }
+        return null;
+    }
+
+    /** 递归找游戏目录（最多 3 层），兼容「游戏放在 BepInEx 里」这类移植版结构。 */
+    private static File findGameDeep(File dir, int depth) {
+        if (dir == null || depth > 3 || !dir.isDirectory()) {
             return null;
+        }
+        File[] children = dir.listFiles();
+        if (children == null) {
+            return null;
+        }
+        for (int i = 0; i < children.length; i++) {
+            if (children[i].isDirectory() && hasExe(children[i])) {
+                return children[i];
+            }
+        }
+        for (int i = 0; i < children.length; i++) {
+            File one = children[i];
+            if (!one.isDirectory()) {
+                continue;
+            }
+            String name = one.getName();
+            if (name.startsWith(".") || name.equalsIgnoreCase("Android") || name.equalsIgnoreCase("DCIM")
+                    || name.equalsIgnoreCase("Pictures") || name.equalsIgnoreCase("Music") || name.equalsIgnoreCase("Movies")) {
+                continue;
+            }
+            File r = findGameDeep(one, depth + 1);
+            if (r != null) {
+                return r;
+            }
         }
         return null;
     }

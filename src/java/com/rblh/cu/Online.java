@@ -265,7 +265,23 @@ public class Online {
                     }
                     String slug = slugOf(item);
                     String msg;
-                    if (dl.getName().toLowerCase().endsWith(".dll")) {
+                    boolean isJson = dl.getName().toLowerCase().endsWith(".json");
+            if (!isJson) {
+                isJson = looksLikeJsonFile(dl);
+            }
+            if (isJson) {
+                String fn = dl.getName();
+                int idx = fn.indexOf("_", fn.indexOf("_") + 1);
+                if (fn.startsWith("dl_") && idx > 0) {
+                    fn = fn.substring(idx + 1);
+                }
+                if (!fn.toLowerCase().endsWith(".json")) {
+                    fn = fn + ".json";
+                }
+                File dir = Core.langDir();
+                reportDeploy(activity, dl, new File(dir, fn));
+                msg = "已导入语言包 " + fn + " → CasualtiesUnknown_Data/Lang";
+            } else if (dl.getName().toLowerCase().endsWith(".dll")) {
                         report(cb, "安装中…");
                         File dir = new File(Core.pluginsDir(), slug);
                         if (exists(dir)) {
@@ -298,6 +314,47 @@ public class Online {
                 }
             }
         }).start();
+    }
+
+    /** 给网页下载渠道（N 网）用：文件已在本地，直接按包结构安装。 */
+    public static void installLocal(final Activity activity, final File dl, final String slug, final String displayName, final Callback cb) {
+        File tmp = new File(activity.getCacheDir(), "local_" + System.currentTimeMillis());
+        try {
+            String msg;
+            if (dl.getName().toLowerCase().endsWith(".dll")) {
+                File dir = new File(Core.pluginsDir(), slug);
+                if (exists(dir)) {
+                    deleteTreeRoot(dir);
+                }
+                dir.mkdirs();
+                String fn = dl.getName();
+                int idx = fn.indexOf("_", fn.indexOf("_") + 1);
+                if (fn.startsWith("dl_") && idx > 0) {
+                    fn = fn.substring(idx + 1);
+                }
+                reportDeploy(activity, dl, new File(dir, fn));
+                msg = "已装进 plugins/" + slug + "/" + fn;
+            } else {
+                tmp.mkdirs();
+                if (cb != null) {
+                    cb.progress("解压中…");
+                }
+                Packer.extract(dl, tmp, null);
+                msg = deploy(activity, tmp, slug, displayName);
+            }
+            recordName(activity, slug, displayName == null ? slug : displayName);
+            Core.invalidate();
+            String dup = duplicateDlls();
+            if (dup.length() > 0) {
+                msg = msg + "（注意：plugins 里有同名 dll：" + dup + "）";
+            }
+            done(cb, true, msg);
+        } catch (Throwable th) {
+            android.util.Log.e("CUOnline", "installLocal failed", th);
+            done(cb, false, String.valueOf(th));
+        } finally {
+            deleteTree(tmp);
+        }
     }
 
     /** 记住 slug → 中文显示名，模组列表里显示中文名。 */
@@ -372,11 +429,48 @@ public class Online {
 
     /** 按包结构决定装到哪；返回提示文案。 */
     private static String deploy(Activity a, File tmp, String slug, String displayName) throws Exception {
+        boolean hasDll = !listFiles(tmp, ".dll").isEmpty();
+        // 语言包：
+        //  · 没有 dll：任意 Lang 目录里的 json，或整包只有 json（且像语言文件）都算语言包
+        //  · 有 dll：只认 根目录 Lang/ 或 CasualtiesUnknown_Data/Lang/ 且内容确实像语言文件，
+        //            避免把模组自己的资源 Lang 文件夹误当游戏语言包
+        List<File> langFiles = new ArrayList<File>();
+        collectLangJsons(tmp, langFiles, 0, hasDll);
+        int langCount = deployLangFiles(a, langFiles);
+
         File bep = findDirNamed(tmp, "BepInEx", 0);
         if (bep != null) {
-            File dst = new File(Core.gameDir(), "BepInEx");
-            reportDeploy(a, bep, dst);
-            return "已按游戏根目录铺开（含 BepInEx 结构）";
+            File bepParent = bep.getParentFile();
+            reportDeploy(a, bep, new File(Core.gameDir(), "BepInEx"));
+            String[] rootFiles = {"doorstop_config.ini", "winhttp.dll", ".doorstop_version"};
+            if (bepParent != null) {
+                for (int i = 0; i < rootFiles.length; i++) {
+                    File f = new File(bepParent, rootFiles[i]);
+                    if (f.isFile()) {
+                        reportDeploy(a, f, new File(Core.gameDir(), rootFiles[i]));
+                    }
+                }
+            }
+            return "已按游戏根目录铺开（含 BepInEx 结构）" + (langCount > 0 ? ("，语言文件 " + langCount + " 个") : "");
+        }
+        if (!hasDll && langCount == 0) {
+            // 没有 Lang 目录，但整包只有 json 且内容像语言文件（键值对），才算语言包
+            List<File> all = listFiles(tmp, ".json");
+            List<File> anyOther = new ArrayList<File>();
+            collectNonJson(tmp, anyOther, 0);
+            boolean allLang = !all.isEmpty() && anyOther.isEmpty();
+            for (int i = 0; allLang && i < all.size(); i++) {
+                if (!looksLikeLangJson(all.get(i))) {
+                    allLang = false;
+                }
+            }
+            if (allLang) {
+                langCount = deployLangFiles(a, all);
+                return "已导入语言包（" + langCount + " 个 json → CasualtiesUnknown_Data/Lang）";
+            }
+        }
+        if (langCount > 0 && !hasDll) {
+            return "已导入语言包（" + langCount + " 个 json → CasualtiesUnknown_Data/Lang）";
         }
         File base = tmp;
         String top = singleTopDir(tmp);
@@ -391,7 +485,203 @@ public class Online {
         if (!pluginDir.isDirectory()) {
             throw new java.io.IOException("安装失败：写不进 plugins/" + slug);
         }
-        return "已装进 plugins/" + slug + "/（" + displayName + "）";
+        String msg = "已装进 plugins/" + slug + "/（" + displayName + "）";
+        if (langCount > 0) {
+            msg = msg + "，另导入语言文件 " + langCount + " 个";
+        }
+        return msg;
+    }
+
+    /** 递归收集 Lang 目录下的 .json。strict=true 时只认根 Lang 或 CasualtiesUnknown_Data/Lang 且内容像语言文件。 */
+    private static void collectLangJsons(File root, File dir, List<File> out, int depth, boolean strict) {
+        if (depth > 8 || dir == null) {
+            return;
+        }
+        File[] children = dir.listFiles();
+        if (children == null) {
+            return;
+        }
+        if ("lang".equalsIgnoreCase(dir.getName()) && acceptLangDir(root, dir, strict)) {
+            for (int i = 0; i < children.length; i++) {
+                if (!children[i].isFile()) {
+                    continue;
+                }
+                String n = children[i].getName().toLowerCase();
+                boolean json = n.endsWith(".json") || looksLikeJsonFile(children[i]);
+                if (json && (!strict || looksLikeLangJson(children[i]))) {
+                    out.add(children[i]);
+                }
+            }
+        }
+        for (int i = 0; i < children.length; i++) {
+            if (children[i].isDirectory()) {
+                collectLangJsons(root, children[i], out, depth + 1, strict);
+            }
+        }
+    }
+
+    private static void collectLangJsons(File root, List<File> out, int depth, boolean strict) {
+        collectLangJsons(root, root, out, depth, strict);
+    }
+
+    private static void collectLangJsons(File dir, List<File> out, int depth) {
+        collectLangJsons(dir, dir, out, depth, false);
+    }
+
+    /** 有 dll 的包里，只有「根 Lang」或「CasualtiesUnknown_Data/Lang」才算游戏语言目录。 */
+    private static boolean acceptLangDir(File root, File langDir, boolean strict) {
+        if (!strict) {
+            return true;
+        }
+        String rel;
+        try {
+            rel = langDir.getCanonicalPath().substring(root.getCanonicalPath().length()).replace('\\', '/');
+        } catch (Throwable th) {
+            rel = "/" + langDir.getName();
+        }
+        while (rel.startsWith("/")) {
+            rel = rel.substring(1);
+        }
+        String low = rel.toLowerCase();
+        if (low.equals("lang") || low.endsWith("/lang") && (low.equals("casualtiesunknown_data/lang") || low.endsWith("/casualtiesunknown_data/lang"))) {
+            return true;
+        }
+        return false;
+    }
+
+    /** 判断一个 json 像不像语言文件：顶层是对象，且大部分值是字符串（键值对）。 */
+    private static boolean looksLikeLangJson(File f) {
+        try {
+            if (f.length() > 8 * 1024 * 1024) {
+                return false;
+            }
+            String txt = new String(readFileBytes(f), "UTF-8").trim();
+            if (!txt.startsWith("{")) {
+                return false;
+            }
+            org.json.JSONObject o = new org.json.JSONObject(txt);
+            int strCount = 0;
+            int other = 0;
+            java.util.Iterator<String> it = o.keys();
+            int total = 0;
+            while (it.hasNext() && total < 400) {
+                String k = it.next();
+                Object v = o.opt(k);
+                total++;
+                if (v instanceof String) {
+                    strCount++;
+                } else if (v instanceof org.json.JSONObject || v instanceof org.json.JSONArray) {
+                    other++;
+                }
+            }
+            return strCount >= 8 && strCount >= other * 2;
+        } catch (Throwable th) {
+            return false;
+        }
+    }
+
+    private static byte[] readFileBytes(File f) throws Exception {
+        java.io.FileInputStream in = new java.io.FileInputStream(f);
+        try {
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                bos.write(buf, 0, n);
+            }
+            return bos.toByteArray();
+        } finally {
+            in.close();
+        }
+    }
+
+    /** 看文件头像不像 JSON（N 网有的语言文件没有扩展名，例如 "WC 2.0"）。 */
+    static boolean looksLikeJsonFile(File f) {
+        try {
+            if (f == null || f.length() < 2 || f.length() > 16 * 1024 * 1024) {
+                return false;
+            }
+            byte[] head = new byte[64];
+            java.io.FileInputStream in = new java.io.FileInputStream(f);
+            int n;
+            try {
+                n = in.read(head);
+            } finally {
+                in.close();
+            }
+            if (n <= 0) {
+                return false;
+            }
+            String s = new String(head, 0, n, "UTF-8").trim();
+            if (s.length() == 0) {
+                return false;
+            }
+            char c = s.charAt(0);
+            return c == '{' || c == '[';
+        } catch (Throwable th) {
+            return false;
+        }
+    }
+
+    private static int deployLangFiles(Activity a, List<File> files) throws Exception {
+        int n = 0;
+        for (int i = 0; i < files.size(); i++) {
+            File f = files.get(i);
+            try {
+                String name = f.getName();
+                if (!name.toLowerCase().endsWith(".json")) {
+                    name = name + ".json";
+                }
+                reportDeploy(a, f, new File(Core.langDir(), name));
+                n++;
+            } catch (Throwable th) {
+                android.util.Log.e("CUOnline", "lang copy failed: " + f, th);
+            }
+        }
+        return n;
+    }
+
+    private static void collectNonJson(File dir, List<File> out, int depth) {
+        if (depth > 12 || dir == null) {
+            return;
+        }
+        File[] children = dir.listFiles();
+        if (children == null) {
+            return;
+        }
+        for (int i = 0; i < children.length; i++) {
+            if (children[i].isDirectory()) {
+                collectNonJson(children[i], out, depth + 1);
+            } else if (!children[i].getName().toLowerCase().endsWith(".json")) {
+                String n = children[i].getName();
+                if (!n.startsWith(".") && !n.equalsIgnoreCase("Thumbs.db") && !n.equalsIgnoreCase("desktop.ini")) {
+                    out.add(children[i]);
+                }
+            }
+        }
+    }
+
+    private static List<File> listFiles(File dir, String ext) {
+        List<File> out = new ArrayList<File>();
+        listFilesRec(dir, ext, out, 0);
+        return out;
+    }
+
+    private static void listFilesRec(File dir, String ext, List<File> out, int depth) {
+        if (depth > 12 || dir == null) {
+            return;
+        }
+        File[] children = dir.listFiles();
+        if (children == null) {
+            return;
+        }
+        for (int i = 0; i < children.length; i++) {
+            if (children[i].isDirectory()) {
+                listFilesRec(children[i], ext, out, depth + 1);
+            } else if (children[i].getName().toLowerCase().endsWith(ext)) {
+                out.add(children[i]);
+            }
+        }
     }
 
     private static File emptyDir() throws Exception {
@@ -460,6 +750,15 @@ public class Online {
 
     private static boolean exists(File f) {
         return Core.isRootPath() ? Root.exists(f.getAbsolutePath()) : f.exists();
+    }
+
+    /** 这个模组是否已经装过（目录或 dll 存在）。 */
+    public static boolean installed(Context ctx, Item item) {
+        try {
+            return exists(new File(Core.pluginsDir(), slugOf(item)));
+        } catch (Throwable th) {
+            return false;
+        }
     }
 
     private static void deleteTreeRoot(File f) {

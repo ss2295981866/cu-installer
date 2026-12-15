@@ -54,6 +54,11 @@ public class Skin {
     private static final String[] STYLES = {"无（不透明）", "毛玻璃", "液态玻璃", "液态玻璃（无模糊）", "极简描边", "拟态", "荧光暗玻璃", "彩色渐变玻璃"};
     private static final String[] STYLE_KEYS = {"none", "frost", "liquid", "liquid_clear", "outline", "neumorph", "glow", "tint"};
     private static long sStamp = -1;
+    /** 多屏 / 多 Activity 时各 root 的底图与模糊图分开存，避免互相串。 */
+    private static final java.util.WeakHashMap<View, Bitmap[]> sRootBmp = new java.util.WeakHashMap<View, Bitmap[]>();
+    private static final java.util.WeakHashMap<View, Long> sRootStamp = new java.util.WeakHashMap<View, Long>();
+    private static final java.util.WeakHashMap<View, Float> sRootLum = new java.util.WeakHashMap<View, Float>();
+    private static View sRootNow;
     private static int sFillW = -1;
     private static int sFillH = -1;
 
@@ -90,6 +95,9 @@ public class Skin {
             i++;
         }
     }
+
+    /** AGSL 边缘透镜开关。实测在部分机型上会把背景采样错位、出现大块色斑，默认关闭。 */
+    private static final boolean USE_LENS = true;
 
     private static boolean isLiquid(String style) {
         return "liquid".equals(style) || "liquid_clear".equals(style);
@@ -479,31 +487,32 @@ public class Skin {
             boolean hasImg = fileBgFile.exists();
             boolean liquid = isLiquid(style(activity));
             Bitmap bitmap;
+            Bitmap[] pair = sRootBmp.get(root);
             if (hasImg) {
                 long jLastModified = fileBgFile.lastModified();
-                if (sBmp == null || sStamp != jLastModified) {
-                    sBmp = BitmapFactory.decodeFile(fileBgFile.getAbsolutePath());
-                    sStamp = jLastModified;
-                    sBlurStamp = -1L;
+                Long st = sRootStamp.get(root);
+                if (pair == null || pair[0] == null || st == null || st.longValue() != jLastModified) {
+                    Bitmap bmp = BitmapFactory.decodeFile(fileBgFile.getAbsolutePath());
+                    Bitmap bl = blurDown(bmp);
+                    pair = new Bitmap[]{bmp, bl};
+                    sRootBmp.put(root, pair);
+                    sRootStamp.put(root, Long.valueOf(jLastModified));
+                    sRootLum.put(root, Float.valueOf(globalLum(bl)));
                 }
-                if (sBlur == null || sBlurStamp != jLastModified) {
-                    sBlur = blurDown(sBmp);
-                    sGlobalLum = globalLum(sBlur);
-                    sBlurStamp = jLastModified;
-                }
-                bitmap = sBmp;
+                bitmap = pair[0];
             } else if (liquid) {
                 // 没有背景图：程序生成一张「环境光」底图，让液态玻璃也有可折射的内容
                 int aw = root.getWidth() > 0 ? root.getWidth() : activity.getResources().getDisplayMetrics().widthPixels;
                 int ah = root.getHeight() > 0 ? root.getHeight() : activity.getResources().getDisplayMetrics().heightPixels;
-                if (sBmp == null || sStamp != -2L || bitmapSizeMismatch(aw, ah)) {
-                    sBmp = ambient(activity, aw, ah);
-                    sBlur = blurDown(sBmp);
-                    sGlobalLum = globalLum(sBlur);
-                    sStamp = -2L;
-                    sBlurStamp = -2L;
+                if (pair == null || pair[0] == null || pair[0].getWidth() != aw || pair[0].getHeight() != ah) {
+                    Bitmap bmp = ambient(activity, aw, ah);
+                    Bitmap bl = blurDown(bmp);
+                    pair = new Bitmap[]{bmp, bl};
+                    sRootBmp.put(root, pair);
+                    sRootStamp.put(root, Long.valueOf(-2L));
+                    sRootLum.put(root, Float.valueOf(globalLum(bl)));
                 }
-                bitmap = sBmp;
+                bitmap = pair[0];
             } else {
                 removeBgViews(root);
                 paint(root, style(activity));
@@ -527,7 +536,6 @@ public class Skin {
             }
             iv.setScaleType(stretch ? ImageView.ScaleType.FIT_XY : ImageView.ScaleType.CENTER_CROP);
             iv.setImageBitmap(bitmap);
-            sBgView = iv;
             iv.setAlpha(1.0f);
             if (!isLiquid(style(activity)) && Build.VERSION.SDK_INT >= 31) {
                 try {
@@ -567,7 +575,9 @@ public class Skin {
                 }
                 clearColorBackgrounds(child);
             }
+            sRootNow = root;
             paint(root, style(activity));
+            sRootNow = null;
             hookScroll(root);
         } catch (Throwable th) {
         }
@@ -824,13 +834,20 @@ public class Skin {
                     GradientDrawable gradientDrawable = (GradientDrawable) background.mutate();
                     boolean light = !Ui.isDark();
                     boolean glassSet = false;
-                    Bitmap lens = "liquid_clear".equals(str) ? sBmp : sBlur;
+                    Bitmap[] rp = sRootNow == null ? null : sRootBmp.get(sRootNow);
+                    Bitmap lens = null;
+                    if (rp != null) {
+                        lens = "liquid_clear".equals(str) ? rp[0] : rp[1];
+                    }
                     if (isLiquid(str) && lens != null && (view instanceof LinearLayout) && !(view instanceof Button)) {
                         float corner = gradientDrawable.getCornerRadius();
                         if (corner <= 0.0f) {
                             corner = dp(view.getContext(), 18.0f);
                         }
-                        view.setBackground(new Glass(view, lens, sBgView, lens.getWidth(), lens.getHeight(), corner, dp(view.getContext(), 1.0f), light ? 0x99FFFFFF : 0x33FFFFFF, light));
+                        ImageView bgv = sRootNow == null ? null : (ImageView) sRootNow.findViewWithTag(TAG_BG);
+                        Float lumo = sRootNow == null ? null : sRootLum.get(sRootNow);
+                        float lum = lumo == null ? 0.4f : lumo.floatValue();
+                        view.setBackground(new Glass(view, lens, bgv, lens.getWidth(), lens.getHeight(), corner, dp(view.getContext(), 1.0f), light ? 0x99FFFFFF : 0x33FFFFFF, light, lum));
                         glassSet = true;
                     } else if (isLiquid(str)) {
                         // 非卡片（页面容器、外壳）不要套玻璃：去掉背景，否则整屏会出现一圈描边
@@ -897,6 +914,7 @@ public class Skin {
         private final int sw;
         private final int tint;
         private final boolean dark;
+        private final float lum;
 
         private int lastW = -1;
         private int lastH = -1;
@@ -905,8 +923,9 @@ public class Skin {
         private Shader shadeShader;
         private Shader rimShader;
 
-        Glass(View view, Bitmap bitmap, ImageView bgView, int i, int i2, float f, float f2, int i3, boolean light) {
+        Glass(View view, Bitmap bitmap, ImageView bgView, int i, int i2, float f, float f2, int i3, boolean light, float lum) {
             this.bgView = bgView;
+            this.lum = lum;
             this.matrix = new Matrix();
             this.paint = new Paint(1);
             this.rim = new Paint(1);
@@ -949,39 +968,31 @@ public class Skin {
             if (b != null && !b.isRecycled()) {
                 // 用背景 ImageView 实际显示的矩阵，反算出卡片背后对应的底图区域
                 // （FIT_XY / CENTER_CROP 都能对上，不会出现错位、重影）
-                int[] loc = new int[2];
-                int[] bgLoc = new int[2];
-                try {
-                    this.owner.getLocationOnScreen(loc);
-                    if (this.bgView != null) {
-                        this.bgView.getLocationOnScreen(bgLoc);
-                    }
-                } catch (Throwable th) {
-                }
-                float zoom = this.dark ? 1.03f : 1.02f;
+                float zoom = 1.0f;
                 float growX = r.width() * (zoom - 1.0f) / 2.0f;
                 float growY = r.height() * (zoom - 1.0f) / 2.0f;
-                try {
-                    float[] pts = new float[]{
-                            loc[0] - bgLoc[0] - growX, loc[1] - bgLoc[1] - growY,
-                            loc[0] - bgLoc[0] + r.width() + growX, loc[1] - bgLoc[1] + r.height() + growY};
-                    if (this.bgView != null) {
-                        this.bgView.getImageMatrix().invert(this.matrix);
-                        this.matrix.mapPoints(pts);
-                    }
-                    int x0 = clamp((int) pts[0], 0, b.getWidth() - 1);
-                    int y0 = clamp((int) pts[1], 0, b.getHeight() - 1);
-                    int x1 = clamp((int) pts[2], x0 + 1, b.getWidth());
-                    int y1 = clamp((int) pts[3], y0 + 1, b.getHeight());
-                    src = new Rect(x0, y0, x1, y1);
-                } catch (Throwable th3) {
-                    src = new Rect(0, 0, b.getWidth(), b.getHeight());
-                }
+                src = sampleRect(r, growX, growY, b);
                 RectF dst = new RectF(r.left - growX, r.top - growY, r.right + growX, r.bottom + growY);
-                try {
-                    canvas.drawBitmap(b, src, dst, this.lens);
-                } catch (Throwable th2) {
+                boolean lensed = false;
+                if (USE_LENS && Build.VERSION.SDK_INT >= 33) {
+                    try {
+                        Object shader = buildLensShader(r, b);
+                        if (shader != null) {
+                            this.lens.setShader((Shader) shader);
+                            canvas.drawRoundRect(r, this.radius, this.radius, this.lens);
+                            this.lens.setShader(null);
+                            lensed = true;
+                        }
+                    } catch (Throwable th) {
+                    }
                 }
+                if (!lensed) {
+                    try {
+                        canvas.drawBitmap(b, src, dst, this.lens);
+                    } catch (Throwable th2) {
+                    }
+                }
+
             } else {
                 this.fill.setColor(this.tint);
                 canvas.drawRoundRect(r, this.radius, this.radius, this.fill);
@@ -989,7 +1000,7 @@ public class Skin {
 
             // 1.5) 自适应：用整张底图的平均亮度（不随滚动变化，避免闪烁），亮底压暗、暗底提亮
             try {
-                float lum = sGlobalLum;
+                float lum = this.lum;
                 if (this.dark) {
                     float a = (lum - 0.55f) * 0.9f;
                     if (a < 0.0f) {
@@ -1046,6 +1057,84 @@ public class Skin {
             canvas.drawRoundRect(inset(r, in), Math.max(0.0f, this.radius - in), Math.max(0.0f, this.radius - in), this.rim);
             this.rim.setShader(null);
             canvas.restore();
+        }
+
+        /** 按背景实际显示矩阵反算一张底图区域（grow 为向外多取的像素） */
+        private Rect sampleRect(RectF r, float growX, float growY, Bitmap b) {
+            Rect out;
+            int[] loc = new int[2];
+            int[] bgLoc = new int[2];
+            try {
+                this.owner.getLocationOnScreen(loc);
+                if (this.bgView != null) {
+                    this.bgView.getLocationOnScreen(bgLoc);
+                }
+            } catch (Throwable th) {
+            }
+            try {
+                float[] pts = new float[]{
+                        loc[0] - bgLoc[0] - growX, loc[1] - bgLoc[1] - growY,
+                        loc[0] - bgLoc[0] + r.width() + growX, loc[1] - bgLoc[1] + r.height() + growY};
+                if (this.bgView != null) {
+                    this.bgView.getImageMatrix().invert(this.matrix);
+                    this.matrix.mapPoints(pts);
+                }
+                int x0 = clamp((int) pts[0], 0, b.getWidth() - 1);
+                int y0 = clamp((int) pts[1], 0, b.getHeight() - 1);
+                int x1 = clamp((int) pts[2], x0 + 1, b.getWidth());
+                int y1 = clamp((int) pts[3], y0 + 1, b.getHeight());
+                out = new Rect(x0, y0, x1, y1);
+            } catch (Throwable th) {
+                out = new Rect(0, 0, b.getWidth(), b.getHeight());
+            }
+            return out;
+        }
+
+        /** 卡片边缘的平滑透镜：AGSL（API 33+），把采样点往中心拉，越靠边拉得越多。 */
+        private Object buildLensShader(RectF r, Bitmap b) throws Exception {
+            if (this.bgView == null) {
+                return null;
+            }
+            int[] loc = new int[2];
+            int[] bgLoc = new int[2];
+            this.owner.getLocationOnScreen(loc);
+            this.bgView.getLocationOnScreen(bgLoc);
+            Matrix m = new Matrix(this.bgView.getImageMatrix());
+            m.postTranslate((float) (bgLoc[0] - loc[0]), (float) (bgLoc[1] - loc[1]));
+            android.graphics.BitmapShader bs = new android.graphics.BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            bs.setLocalMatrix(m);
+            Class<?> cls = Class.forName("android.graphics.RuntimeShader");
+            Object sh = cls.getConstructor(String.class).newInstance(
+                    "uniform shader content;" +
+                    "uniform float2 center;" +
+                    "uniform float2 halfSize;" +
+                    "uniform float radius;" +
+                    "uniform float edge;" +
+                    "uniform float strength;" +
+                    "half4 main(float2 p) {" +
+                    "  float2 q = abs(p - center) - (halfSize - float2(radius, radius));" +
+                    "  float d = length(max(q, float2(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - radius;" +
+                    "  float t = smoothstep(-edge, 0.0, d);" +
+                    "  float2 dir = p - center;" +
+                    "  float len = length(dir);" +
+                    "  if (len < 0.001) { return content.eval(p); }" +
+                    "  dir = dir / len;" +
+                    "  float2 sp = p - dir * (t * t * edge * strength);" +
+                    "  return content.eval(sp);" +
+                    "}");
+            cls.getMethod("setInputShader", String.class, Shader.class).invoke(sh, "content", bs);
+            float dens = this.owner.getResources().getDisplayMetrics().density;
+            cls.getMethod("setFloatUniform", String.class, float[].class).invoke(sh, "center",
+                    new float[]{r.centerX(), r.centerY()});
+            cls.getMethod("setFloatUniform", String.class, float[].class).invoke(sh, "halfSize",
+                    new float[]{r.width() / 2.0f, r.height() / 2.0f});
+            cls.getMethod("setFloatUniform", String.class, float[].class).invoke(sh, "radius",
+                    new float[]{this.radius});
+            cls.getMethod("setFloatUniform", String.class, float[].class).invoke(sh, "edge",
+                    new float[]{dens * 14.0f});
+            cls.getMethod("setFloatUniform", String.class, float[].class).invoke(sh, "strength",
+                    new float[]{0.7f});
+            return sh;
         }
 
         /** 内侧缩进矩形 */
