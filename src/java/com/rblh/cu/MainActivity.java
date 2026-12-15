@@ -141,13 +141,15 @@ public class MainActivity extends Activity {
             showHome();
         }
         handleIncoming(getIntent());
+        try {
+            Shz.init();
+        } catch (Throwable th2) {
+        }
         new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    if (Core.isRootPath()) {
-                        Root.available();
-                    }
+                    Root.available();
                 } catch (Throwable th2) {
                 }
             }

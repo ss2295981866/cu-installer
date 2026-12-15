@@ -15,27 +15,57 @@ public class Root {
 
     private static long cachedAt = 0L;
 
-    public static boolean available() {
-        if (cached != null && System.currentTimeMillis() - cachedAt < 5000L) {
-            return cached.booleanValue();
+    private static int backend = 0;
+    private static long backendAt = 0L;
+
+    public static void resetCache() {
+        cached = null;
+        cachedAt = 0L;
+        backend = 0;
+        backendAt = 0L;
+    }
+
+    /** 1=su(root，最高)，2=Shizuku(ADB/root)，3=无。5 秒缓存。 */
+    private static int backend() {
+        if (backend != 0 && System.currentTimeMillis() - backendAt < 5000L) {
+            return backend;
         }
-        cachedAt = System.currentTimeMillis();
+        backendAt = System.currentTimeMillis();
+        if (suAvailable()) {
+            backend = 1;
+        } else if (Shz.granted()) {
+            backend = 2;
+        } else {
+            backend = 3;
+        }
+        return backend;
+    }
+
+    /** root（su）是否可用。5 秒缓存。 */
+    public static boolean suAvailable() {
         try {
-            boolean z = true;
             Process processExec = Runtime.getRuntime().exec(new String[]{"su", "-c", "id"});
             String str = read(processExec.getInputStream());
             processExec.waitFor();
-            if (str == null || !str.contains("uid=0")) {
-                z = false;
-            }
-            cached = Boolean.valueOf(z);
+            return str != null && str.contains("uid=0");
         } catch (Throwable th) {
-            cached = false;
+            return false;
         }
-        return cached.booleanValue();
+    }
+
+    /** 是否具备特权（root 或 Shizuku/ADB）。默认优先 root。 */
+    public static boolean available() {
+        return backend() != 3;
+    }
+
+    private static boolean useShizuku() {
+        return backend() == 2;
     }
 
     public static String exec(String str) {
+        if (useShizuku()) {
+            return Shz.exec(str);
+        }
         try {
             Process processExec = Runtime.getRuntime().exec(new String[]{"su", "-c", str});
             String str2 = read(processExec.getInputStream());
@@ -50,6 +80,16 @@ public class Root {
     }
 
     public static String execNs(String str) {
+        if (useShizuku()) {
+            // Shizuku 是 root 身份时也能进全局挂载命名空间；ADB 身份则直接执行
+            if (Shz.uid() == 0) {
+                String out = Shz.exec("nsenter -t 1 -m -- sh -c " + shellQuote(str));
+                if (out != null && out.length() > 0) {
+                    return out;
+                }
+            }
+            return Shz.exec(str);
+        }
         return exec("nsenter -t 1 -m -- sh -c " + shellQuote(str));
     }
 
